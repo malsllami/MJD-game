@@ -480,3 +480,24 @@ describe('Apps Script: الكاش والمزامنة / cache and sync', () => {
     expect(Object.keys(second.changed)).toHaveLength(0);
   });
 });
+
+describe('Apps Script: يوم المدينة / the city day addition', () => {
+  const KEYS = ['ساعة فتح البوابة', 'ساعة إغلاق البوابة', 'ساعة فتح السوق', 'ساعة إغلاق السوق'];
+
+  it('شيت قديم بلا ترحيل يعمل بالقيم نفسها، والترحيل يضيف أربعة إعدادات فقط ولا يكررها / an older sheet runs on the same values; the migration adds just four settings, once', () => {
+    const { gas, ss } = loadGas();
+    gas.setupDatabase();
+    const world = ss.sheets.get('إعدادات العالم')!;
+    world.values = world.values.filter((row) => !KEYS.includes(row[0] as string));
+    const before = world.values.map((row) => [...row]);
+    const older = definitionsFrom(loadGas(ss).gas).world;
+    expect([older.gateOpenHour, older.gateCloseHour, older.marketOpenHour, older.marketCloseHour]).toEqual([5.5, 18.5, 6.5, 17.5]);
+    const migrated = loadGas(ss).gas;
+    migrated.addDayCycle();
+    migrated.addDayCycle();
+    const rows = ss.sheets.get('إعدادات العالم')!.values;
+    expect(rows).toHaveLength(before.length + KEYS.length);
+    for (const row of before) expect(rows.some((r) => r[0] === row[0] && r[1] === row[1])).toBe(true);
+    expect(definitionsFrom(migrated).world).toEqual(older);
+  });
+});

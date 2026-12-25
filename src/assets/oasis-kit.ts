@@ -5,16 +5,20 @@
 // Each building is three or four layers (base, walls, roof and storeys, details) appearing in order while it is built; each layer is one merged mesh, so drawing stays light.
 
 import {
-  awning, banner, basket, beams, boulder, CREAM, crate, DARK, door, GOLD, jar, LEAF, LEAF_DRY, log, lowWall, MUD, MUD_DARK, MUD_PALE, MUD_RED, palm, PLASTER, pole, rail, RED, REED, ROCK, room, rug, scatter, shelter,
-  TEAL,
+  awning, banner, basket, beams, boulder, CREAM, crate, DARK, door, GOLD, jar, lantern, LEAF, LEAF_DRY, log, lowWall, MUD, MUD_DARK, MUD_PALE, MUD_RED, palm, PLASTER, pole, rail, RED, REED, ROCK, room, rug, scatter, shelter,
   spout, squareTower, STONE, THATCH, tuft, vents, WHEAT, windowFrame, windowPane, WOOD, WOOD_DARK, type Manner, type Rgb, type RoomSpec, type Shape,
 } from './oasis-shapes';
+import { centralMarket } from './oasis-market';
 import { TILE_METRES, WATER_SURFACE, type Assembly, type KitPiece } from './village-kit';
 
 /** بادئة مسار القطع المرسومة من الأشكال / The path prefix of pieces drawn from shapes */
 export const SHAPES = 'shapes:';
 /** بادئة طبقة زجاج النوافذ التي تضيء ليلًا / The path prefix of window-pane layers, which glow at night */
 export const PANES = 'shapes:panes:';
+
+/** لاحقتا طبقتي السوق: بضائع النهار ومصاريع الليل / The market's two layer suffixes: the day's goods and the night's shutters */
+export const GOODS = ':goods';
+export const SHUTTERS = ':shutters';
 
 /** طبقات مبنى: ما يُرسم في كل مرحلة، وزجاج نوافذه / A building's layers: what each stage draws, and its window panes */
 interface Layers {
@@ -106,9 +110,6 @@ export function house(manner: Manner, s: HouseSpec): Required<Pick<Layers, 'base
   return { base, walls, upper, panes };
 }
 
-/** فانوس معلّق؛ يُرسم في طبقة الزجاج فيضيء ليلًا / A hanging lantern; drawn in the pane layer so it glows at night */
-export const lantern = (x: number, y: number, z: number): Shape => ({ kind: 'turned', x, y, z, sides: 6, color: [1, 1, 1], profile: [[0, 0.07], [0.06, 0.13], [0.28, 0.13], [0.38, 0]] });
-
 const plain = (manner: Manner, spec: RoomSpec): Shape[] => room(manner, { color: MUD_DARK, ...spec });
 
 // ===== الزرع والماء / Crops and water =====
@@ -197,6 +198,13 @@ const TRADES = ['farmer', 'carpenter', 'smith', 'miner', 'trader', 'herder'];
 function looks(manner: Manner, grown = manner === 'najdi'): LookSet {
   const najdi = manner === 'najdi';
   const n = (name: string) => `${manner}${grown && !najdi ? '-grown' : ''}-${name}`;
+  /** السوق المركزي: ترتيبان مختلفان لممره وصفيه / The central market: two arrangements of its lane and rows */
+  const market = (name: string, mirrored: boolean): Assembly => {
+    const { goods, shutters, ...layers } = centralMarket(manner, najdi ? 2 : grown ? 1 : 0, mirrored);
+    const layer = (kind: string, shapes: Shape[]): KitPiece => ({ path: `${SHAPES}${name}${kind}`, x: 0, z: 0, shapes });
+    const whole = building(name, layers);
+    return { ...whole, pieces: [...whole.pieces, layer(GOODS, goods), layer(SHUTTERS, shutters)] };
+  };
   const up = (w: number, d: number, x: number, z = -0.3) => ({ w, d, h: najdi ? 2.9 : 2.4, x, z });
 
   /** بيت مهنة: بيت أصغر وأدوات المهنة أمامه أو بجانبه / A trade's home: a smaller house with the trade's tools beside it */
@@ -264,33 +272,7 @@ function looks(manner: Manner, grown = manner === 'najdi'): LookSet {
     ],
     barn: [building(n('barn'), { walls: [...plain(manner, { x: -2, z: -2.6, w: 3.4, h: 2.5, d: 2.2 }), ...door(manner, -2, -1.55, 0, 1, 1.8)], base: railFence(4), detail: [...awning(1.8, -2, 3.4, 2.6, 2.3, [0.86, 0.74, 0.55], [0.7, 0.5, 0.34]), { kind: 'block', x: 2, y: 0, z: 1.9, w: 2, h: 0.45, d: 0.6, color: WOOD, surface: 'wood' }, { kind: 'block', x: 2, y: 0.42, z: 1.9, w: 1.8, h: 0.14, d: 0.42, color: THATCH, surface: 'thatch' }] })],
     field: [field(n('field-green'), [0.46, 0.68, 0.24], false), field(n('field-wheat'), WHEAT, true)],
-    market: [
-      building(n('market'), {
-        base: [{ kind: 'block', x: 0, y: 0, z: 0, w: 8.2, h: 0.12, d: 7.6, round: 0.8, color: najdi ? STONE : MUD_DARK, surface: najdi ? 'stone' : 'mud' }],
-        walls: [...awning(-2.3, -1.9, 3.1, 2.3, 2.5), ...awning(1.9, -1.9, 3.1, 2.3, 2.5, GOLD), ...awning(-2, 2, 3.1, 2.1, 2.4, [0.24, 0.42, 0.4]), ...shelter(2.3, 2, 2.9, 2.3, 2.4)],
-        detail: [
-          ...[[-2.3, -1.7], [1.9, -1.7], [-2, 2.1]].map(([x, z]): Shape => ({ kind: 'block', x, y: 0.1, z, w: 2.4, h: 0.8, d: 0.85, color: WOOD, surface: 'wood' })),
-          ...[-3, -2.3, -1.6].map((x) => tuft(x, -1.7, 1.25, 0.2, 8, LEAF)), ...[1.3, 1.9, 2.5].map((x) => jar(x, -1.7, 0.55, 0.9)), ...[-2.6, -2, -1.4].map((x) => boulder(x, 2.1, 0.24, x, GOLD)).map((s) => ({ ...s, y: 0.9 })),
-          jar(1.7, 1.8), jar(2.4, 2.2, 1.1), jar(3, 1.7, 0.9), crate(0, 0.1, 0.8),
-          ...basket(-3.2, -0.5, GOLD), ...basket(-2.4, -0.4, RED), ...basket(-1.6, -0.5, LEAF), ...basket(1.2, -0.4, WHEAT), ...basket(2, -0.5, CREAM), ...basket(0.1, 1.2, GOLD, 0.8), ...rug(0.3, 3, 1.9, 1.2),
-        ],
-        panes: [lantern(-2.3, 1.75, -0.9), lantern(1.9, 1.75, -0.9), lantern(-2, 1.65, 2.95), lantern(2.3, 1.95, 3)],
-      }),
-      // سوق بممر أوسط: أقمشة وبُسط وتمور وفخار تحت مظلات متفاوتة / A market with a middle lane: cloth, rugs, dates and pottery under uneven shades
-      building(n('market-b'), {
-        base: [{ kind: 'block', x: 0, y: 0, z: 0, w: 8.2, h: 0.12, d: 7.6, round: 0.8, color: najdi ? STONE : MUD_DARK, surface: najdi ? 'stone' : 'mud' }],
-        walls: [...shelter(-2.5, -2, 2.7, 2.6, 2.7), ...awning(2.3, -2.2, 2.9, 2, 2.4, TEAL), ...awning(-2.5, 1.7, 2.6, 2.4, 2.3, GOLD, RED), ...shelter(2.4, 1.6, 2.6, 2.8, 2.5)],
-        detail: [
-          ...[[-2.5, -2], [2.3, -2.1], [-2.5, 1.7]].map(([x, z]): Shape => ({ kind: 'block', x, y: 0.1, z, w: 2.2, h: 0.7, d: 0.8, color: WOOD, surface: 'wood' })),
-          // لفائف قماش، وأكوام توابل / Rolls of cloth and heaps of spice
-          ...[RED, TEAL, CREAM, GOLD].map((color, i): Shape => ({ kind: 'turned', x: -3.3 + i * 0.52, y: 0.95, z: -2.35, tilt: Math.PI / 2, profile: [[0, 0.17], [0.75, 0.17], [0.76, 0]], sides: 8, color })),
-          ...[GOLD, RED, WHEAT, LEAF].flatMap((color, i) => basket(1.5 + i * 0.54, -2.1, color, 0.62, 0.8)),
-          ...[0, 1, 2].flatMap((i) => basket(-3.2 + i * 0.7, 1.7, [0.45, 0.26, 0.14], 0.7, 0.8)),
-          jar(1.7, 1.2, 1.2), jar(2.4, 1.7, 1), jar(3.1, 1.2, 1.15), jar(2.8, 2.4, 0.8), jar(1.9, 2.3, 0.9), ...rug(0, 0.4, 1.5, 2.2), ...rug(-0.1, 3, 1.8, 1.1), crate(3.5, -0.4, 0.7), crate(-3.5, 0, 0.6),
-        ],
-        panes: [lantern(-2.5, 1.9, -0.75), lantern(2.3, 1.7, -1.2), lantern(-2.5, 1.6, 2.85), lantern(2.4, 1.7, 2.95)],
-      }),
-    ],
+    market: [market(n('market'), false), market(n('market-b'), true)],
     tent: [
       building(n('tent'), {
         // بيت شعر: قماش داكن بخطوط فاتحة على أعمدة، وبساط أحمر أمامه / A hair tent: dark cloth with pale stripes on poles, and a red rug before it

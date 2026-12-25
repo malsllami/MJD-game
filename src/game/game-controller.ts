@@ -43,10 +43,13 @@ import { Thumbnails } from '../world/thumbnails';
 import { TileSetFill } from '../world/tile-set-fill';
 import { TileSetOutline } from '../world/tile-set-outline';
 import { Carts } from '../world/carts';
+import { CityDay } from '../world/city-day';
+import { People } from '../world/people';
+import { gateOpenings, linesOf } from '../core/gate-plan';
 import { LightPools, type Pool } from '../world/light-pools';
 import { Smoke } from '../world/smoke';
 import { roadSide } from '../world/building-stance';
-import { gateOpenings, VillageWall } from '../world/village-wall';
+import { VillageWall } from '../world/village-wall';
 import { planRing, type RingPlan } from '../world/ring-plan';
 import { RingRoad } from '../world/ring-road';
 import { RoadLayout } from '../world/road-layout';
@@ -134,7 +137,6 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
   // الطريق الترابي ترسمه خامة الأرض حين تتوفر / The dirt road is painted by the ground texture when available
   const roads = new RoadNetwork(game.scene, world, byId, game.dayNight.lights, roadLayout, game.ground ? new Set(['road', 'paved-road']) : new Set());
   const ringRoad = new RingRoad(game.scene, world, game.shadows);
-  const carts = new Carts(game.scene, world, game.library, game.shadows, roadLayout);
   const lightPools = new LightPools(game.scene, game.dayNight.lights);
   const smoke = new Smoke(game.scene, world.settings.tileSize / TILE_METRES);
   const waterways = new Waterways(game.scene, world, defs, byId, game.shadows, roadLayout);
@@ -146,6 +148,13 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     (mesh, placed) => game.registerPickable(mesh, tileAt(placed.x, placed.z)),
     (mesh) => game.unregisterPickable(mesh),
   );
+  // يوم المدينة: ساعة اللعبة تحرّك البوابة والسوقين والناس والقوافل، ولا تمس الاقتصاد / The city's day: the game hour moves the gate, both markets, people and caravans, and never touches the economy
+  const cityDay = new CityDay(game.scene, world, defs, game.shadows, () => game.dayNight.dayFraction, {
+    setGate: (open, wicket) => villageWall.setGate(open, wicket),
+    setShops: (open) => models.setShops(open),
+  });
+  const people = new People(game.scene, world, game.maxPeople, game.shadows, cityDay, { headingOf: (uid) => models.headingOf(uid), lookouts: (x, z) => villageWall.lookouts(x, z) });
+  const carts = new Carts(game.scene, world, game.library, game.shadows, roadLayout, cityDay);
   const nature = game.nature;
   const ghost = new GhostPreview(game.scene, world, game.library);
   const confirm = new ConfirmBar(hud.confirm, (p) => game.project(p));
@@ -814,6 +823,18 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     return { clear, track, arms, corners };
   };
 
+  /** أكشاك البوابة حيث لا مبنى ولا ماء ولا طريق ولا قناة ولا سور؛ تُفحص عند تغيّر أي منها فقط / Gate stalls where there is no building, water, road, canal or wall; checked only when one of them changes */
+  let marketPlaced = '';
+  const placeMarket = (state: GameState, gates: GateApproaches): void => {
+    const edges = [...new Set([...state.roads.map((r) => r.edge), ...gates.track, ...state.walls.map((w) => w.edge)])];
+    const tiles = [...state.buildings.map((b) => tileKey(b.x, b.z)), ...world.ponds, ...world.springs];
+    const signature = `${edges.join(';')}|${tiles.join(';')}`;
+    if (signature === marketPlaced) return;
+    marketPlaced = signature;
+    const lines = linesOf(edges, (x, z) => roadLayout.shown(x, z));
+    cityDay.place(state, state.walls.filter((w) => byId.get(w.buildingId)?.model === 'gate').map((w) => w.edge), { tiles: new Set(tiles), lines });
+  };
+
   /** الطرق حسب مرتبتها: شارع رئيسي من البوابة إلى الساحة، وشوارع مرصوفة، وأزقة / Roads by rank: a main street from the gate to the plaza, paved streets, and alleys */
   const streetMarks = (state: GameState, gates: GateApproaches, ring: RingPlan) => {
     const around = new Set(ring.edges);
@@ -868,12 +889,13 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     }
     roadLayout.sync(state, new Set(state.walls.filter((w) => isRampart(byId.get(w.buildingId))).map((w) => w.edge)));
     const gates = gateApproaches(state);
+    placeMarket(state, gates);
     const ring = planRing(state.roads.map((r) => r.edge), new Map(roadLayout.corners), new Set(state.buildings.map((b) => tileKey(b.x, b.z))), gates.corners);
     ringRoad.sync(ring);
     // مربع الطريق بين القرية والسور خالٍ من النخيل / The road tile between the village and the wall is free of palms
     const owned = new Set(state.territory);
     const verge = isWallSpaced(defs) ? [...wallReach(state.territory)].filter((k) => !owned.has(k)) : [];
-    for (const k of [...gates.clear, ...squareKeys, ...verge]) cleared.add(k);
+    for (const k of [...gates.clear, ...squareKeys, ...verge, ...cityDay.marketTiles]) cleared.add(k);
     // صخور المكامن التي انتقلت خارج السور لا تبقى داخله، وأشجارها تبقى خضرة / Rocks of deposits moved outside the wall do not stay inside; their trees remain as greenery
     for (const d of world.deposits) if (d.resourceId !== 'wood' && state.movedDeposits?.includes(d.id)) for (const k of d.tiles) cleared.add(k);
     nature.hide(cleared);
@@ -907,7 +929,6 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     roads.sync(state, now);
     waterways.sync(state, now, canalNetwork(state, defs, now).edges);
     animals.sync(state, defs, now);
-    carts.sync(state.roads.map((r) => r.edge), state.population);
     lightPools.sync(nightPools(state, now));
     smoke.sync(models.hearths(state, operating), game.camera.camera.target);
     showBorders();
@@ -972,7 +993,7 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
       refreshAllowed();
       renderResources(root, defs, state, netRates(state, defs, now), capacityAt(state, defs, now));
       renderCivic(root, stageById(defs, state.stage).name, state.population, housingCapacity(state, defs, now), nextStage(defs, state.stage));
-      renderClock(root, game.dayNight.dayFraction);
+      renderClock(root, game.dayNight.dayFraction, cityDay.gate ? cityDay.gateState.state : null);
       buildBar.update(state, now);
       ministries.refresh();
       tools.refresh();
@@ -987,7 +1008,9 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
         const d = Math.max(Math.abs(x - settlementTile.x), Math.abs(z - settlementTile.z));
         return forest && !owned.has(tileKey(x, z)) && d > inner && d <= inner + defs.world.frontierDepth;
       };
-      game.people.sync(state, defs, now, focus, roadLayout, woods);
+      cityDay.sync(state, now);
+      carts.sync(state.population);
+      people.sync(state, defs, focus, roadLayout, woods);
       // الخريطة المصغرة من البيانات: المكامن بلون موردها، والمباني بلون فاتح / The minimap from data: deposits in their resource's colour, buildings light
       const woodTiles = new Set(world.deposits.filter((d) => d.resourceId === 'wood').flatMap((d) => d.tiles));
       const resourceColor = (id: string) => defs.resources.find((r) => r.id === id)?.color ?? '#999';

@@ -113,6 +113,11 @@ const BACKWARD_COMPATIBLE: Partial<WorldSettings> = {
   fertileAwayPercent: 100,
   // بلا ري / No irrigation
   irrigationSpeedPercent: 100,
+  // يوم المدينة شكلي، فيعمل بهذه الساعات حتى تصل من الشيت / The city's day is only visual, so it runs on these hours until the sheet provides them
+  gateOpenHour: 5.5,
+  gateCloseHour: 18.5,
+  marketOpenHour: 6.5,
+  marketCloseHour: 17.5,
 };
 
 const WALL_STYLES: WallStyle[] = ['stakes', 'palisade', 'stone'];

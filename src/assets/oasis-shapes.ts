@@ -155,6 +155,9 @@ export const windowPane = (x: number, y: number, z: number, yaw = 0, s = 0.62): 
   kind: 'block', x: x + Math.sin(yaw) * 0.03, y, z: z + Math.cos(yaw) * 0.03, yaw, w: s, h: s * 1.3, d: 0.16, color: [1, 1, 1],
 });
 
+/** فانوس معلّق؛ يُرسم في طبقة الزجاج فيضيء ليلًا / A hanging lantern; drawn in the pane layer so it glows at night */
+export const lantern = (x: number, y: number, z: number): Shape => ({ kind: 'turned', x, y, z, sides: 6, color: [1, 1, 1], profile: [[0, 0.07], [0.06, 0.13], [0.28, 0.13], [0.38, 0]] });
+
 /** جذوع السقف البارزة من الجدار الأمامي / Roof logs poking out of the front wall */
 export function beams(x: number, y: number, z: number, w: number): Shape[] {
   const n = Math.max(2, Math.round(w / 0.95));

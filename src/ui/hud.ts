@@ -3,6 +3,7 @@
 // File responsibility: command HUD skeleton — top resource bar, command tools, minimap, build bar, ministries, camera buttons,
 // and on phones a bottom dock opening the map, ministries and more on demand
 
+import type { GateState } from '../core/day-cycle';
 import type { GameDefinitions, GameState } from '../core/types';
 import { APP_CONFIG } from '../config/app.config';
 import { formatDualDate, formatNumber } from '../utils/format';
@@ -169,18 +170,22 @@ export function renderCivic(root: HTMLElement, stageName: string, population: nu
   }
 }
 
+/** حالة البوابة بجوار الوقت / The gate's state beside the time */
+const GATE_TEXT: Record<GateState['state'], string> = { open: 'البوابة مفتوحة', closing: 'البوابة تُغلق', closed: 'البوابة مغلقة' };
+
 /**
  * وقت اليوم في الدولة من جزء اليوم (0 منتصف الليل)، مع حالته: فجر، نهار، غروب، ليل
  * Time of day in the nation from the day fraction (0 = midnight), with its phase
  */
-export function renderClock(root: HTMLElement, fraction: number): void {
+export function renderClock(root: HTMLElement, fraction: number, gate: GateState['state'] | null): void {
   const el = root.querySelector<HTMLElement>('[data-clock]');
   if (!el) return;
   const minutes = Math.floor(fraction * 1440);
   const time = new Intl.DateTimeFormat(`ar-SA-u-nu-${APP_CONFIG.numberingSystem}`, { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' })
     .format(new Date(Date.UTC(2000, 0, 1, Math.floor(minutes / 60), minutes % 60)));
   const phase = fraction < 0.22 || fraction >= 0.8 ? 'ليل' : fraction < 0.3 ? 'شروق' : fraction < 0.72 ? 'نهار' : 'غروب';
-  const text = `${time} · ${phase}`;
+  // حالة البوابة تحل محل وصف الوقت، فلا يزاحم السطر الموارد على الجوال / The gate's state replaces the phase, so the line does not crowd the resources on phones
+  const text = `${time} · ${gate ? GATE_TEXT[gate] : phase}`;
   if (el.textContent !== text) el.textContent = text;
 }
 

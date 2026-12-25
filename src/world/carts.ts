@@ -1,21 +1,27 @@
-// مسؤولية الملف: عربات خشبية تجرها خيول وتنقل الجرار والأكياس على طرق القرية — عددها يزيد مع السكان؛ بصرية فقط بلا أثر اقتصادي
-// File responsibility: horse-drawn wooden carts carrying jars and sacks along the village roads — more with population; visual only, no economic effect
+// مسؤولية الملف: عربات خشبية تجرها خيول — عربات المدينة على طرقها الداخلية نهارًا وتقف ليلًا، وقوافل تدخل من البوابة بمواعيد ثابتة وموضعها دالة في الوقت؛ بصرية فقط بلا أثر اقتصادي
+// File responsibility: horse-drawn wooden carts — the town's on its inner roads by day and parked at night, and caravans entering by the gate at fixed times, their place a function of the hour; visual only, no economic effect
 
 import { TransformNode, Vector3, type Scene, type ShadowGenerator } from '@babylonjs/core';
 import type { ModelLibrary } from '../assets/model-library';
 import { CREAM, jar, rail, THATCH, WOOD, WOOD_DARK, type Shape } from '../assets/oasis-shapes';
 import { TILE_METRES } from '../assets/village-kit';
-import { edgeCorners, tileKey } from '../core/economy';
+import { caravanAt } from '../core/day-cycle';
+import type { Spot } from '../core/gate-plan';
 import type { World } from '../core/types';
 import { sampleHeight, worldHalfExtents } from '../core/world-gen';
+import { CART_SPEED, type CityDay } from './city-day';
 import { shapeMesh } from './oasis-mesh';
 import type { RoadLayout } from './road-layout';
 
-/** سكان لكل عربة، وأقصى عدد، وأقل طرق تكفي لسيرها، والسرعة بالمربعات في الثانية / Residents per cart, most carts, fewest roads worth driving, and speed in tiles per second */
+/** سكان لكل عربة، وأقصى عدد، وأقل زوايا طرق تكفي لسيرها / Residents per cart, most carts, and the fewest road corners worth driving */
 const RESIDENTS_PER_CART = 15;
 const MAX_CARTS = 8;
-const MIN_ROADS = 4;
-const SPEED = 0.22;
+const MIN_CORNERS = 5;
+/** وصول القوافل بساعة اللعبة وعدد عربات كل قافلة، والفاصل بين العربات بالمربعات / Caravans' arrival hours with their cart counts, and the gap between carts in tiles */
+const CARAVANS: [number, number][] = [[7.6, 2], [12.8, 3]];
+const GAP = 0.62;
+/** ساعات سير عربات المدينة / The hours town carts drive */
+const DRIVE: [number, number] = [6, 19];
 /** السير على يمين الطريق كنسبة من المربع / Keeping to the right of the road, as a tile fraction */
 const LANE = 0.085;
 const HORSE = 'animals/Horse.glb';
@@ -43,34 +49,45 @@ interface Cart {
   t: number;
 }
 
+/** عربة قافلة، وترتيبها فيها / A caravan's cart and its place in line */
+interface Wagon {
+  root: TransformNode;
+  arrives: number;
+  index: number;
+}
+
 export class Carts {
   private readonly carts: Cart[] = [];
-  /** الزوايا المتصلة بكل زاوية عبر الطرق / Corners linked to each corner by roads */
+  private readonly wagons: Wagon[] = [];
+  /** الزوايا المتصلة بكل زاوية عبر الطرق الداخلية / Corners linked to each corner by inner roads */
   private links = new Map<string, string[]>();
   private signature = '';
 
-  constructor(private readonly scene: Scene, private readonly world: World, private readonly library: ModelLibrary, private readonly shadows: ShadowGenerator | null, private readonly layout: RoadLayout) {
-    scene.onBeforeRenderObservable.add(() => this.move(scene.getEngine().getDeltaTime() / 1000));
+  constructor(private readonly scene: Scene, private readonly world: World, private readonly library: ModelLibrary, private readonly shadows: ShadowGenerator | null, private readonly layout: RoadLayout, private readonly day: CityDay) {
+    scene.onBeforeRenderObservable.add(() => {
+      const dt = scene.getEngine().getDeltaTime() / 1000;
+      this.move(dt);
+      this.travel(dt);
+    });
   }
 
   /** ضبط شبكة الطرق وعدد العربات / Set the road network and the number of carts */
-  sync(roads: string[], population: number): void {
-    const signature = `${Math.floor(population / RESIDENTS_PER_CART)}|${roads.join(';')}`;
+  sync(population: number): void {
+    const links = this.day.streets;
+    if (this.day.caravan && !this.wagons.length) {
+      for (const [arrives, count] of CARAVANS) for (let index = 0; index < count; index++) this.wagons.push({ root: this.build(), arrives, index });
+      for (const w of this.wagons) w.root.setEnabled(false);
+    }
+    const signature = `${Math.floor(population / RESIDENTS_PER_CART)}|${[...links].map(([k, next]) => `${k}>${next.join(' ')}`).join(';')}`;
     if (signature === this.signature) return;
     this.signature = signature;
-    const links = new Map<string, string[]>();
-    for (const edge of roads) {
-      const [a, b] = edgeCorners(edge).map(([x, z]) => tileKey(x, z));
-      links.set(a, [...(links.get(a) ?? []), b]);
-      links.set(b, [...(links.get(b) ?? []), a]);
-    }
     this.links = links;
     // العربة على طريق أُزيل تختفي / A cart on a removed road disappears
     for (let i = this.carts.length - 1; i >= 0; i--) {
       if (!links.get(this.carts[i].from)?.includes(this.carts[i].to)) this.carts.splice(i, 1)[0].root.dispose();
     }
-    const corners = [...links.keys()];
-    const target = roads.length >= MIN_ROADS ? Math.min(MAX_CARTS, Math.floor(population / RESIDENTS_PER_CART)) : 0;
+    const corners = [...links.keys()].filter((k) => links.get(k)!.length);
+    const target = corners.length >= MIN_CORNERS ? Math.min(MAX_CARTS, Math.floor(population / RESIDENTS_PER_CART)) : 0;
     while (this.carts.length > target) this.carts.pop()!.root.dispose();
     while (this.carts.length < target) {
       const from = corners[Math.floor(Math.random() * corners.length)];
@@ -108,9 +125,11 @@ export class Carts {
   }
 
   private move(dt: number): void {
-    const s = this.world.settings.tileSize;
+    const { hour } = this.day;
+    // تقف العربات ليلًا على جانب الطريق حيث هي / At night the carts stand at the roadside where they are
+    const driving = hour >= DRIVE[0] && hour < DRIVE[1];
     for (const cart of this.carts) {
-      cart.t += dt * SPEED;
+      if (driving) cart.t += dt * CART_SPEED;
       while (cart.t >= 1) {
         cart.t -= 1;
         const previous = cart.from;
@@ -120,18 +139,56 @@ export class Carts {
       const a = this.corner(cart.from);
       const dir = this.corner(cart.to).subtract(a);
       if (dir.lengthSquared() === 0) continue;
-      const p = a.add(dir.scale(cart.t)).add(new Vector3(dir.z, 0, -dir.x).normalize().scale(s * LANE));
-      p.y = Math.max(0, sampleHeight(this.world, p.x, p.z));
-      cart.root.position.copyFrom(p);
-      // دوران متدرج عند المنعطفات / Easing round the corners
-      const turn = Math.atan2(dir.x, dir.z) - cart.root.rotation.y;
-      cart.root.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * 4);
+      this.drive(cart.root, a.add(dir.scale(cart.t)), dir, dt);
+    }
+  }
+
+  /** يضع عربة على يمين طريقها، مع دوران متدرج عند المنعطفات / Puts a cart on the right of its way, easing round the corners */
+  private drive(root: TransformNode, at: Vector3, dir: Vector3, dt: number): void {
+    const p = at.add(new Vector3(dir.z, 0, -dir.x).normalize().scale(this.world.settings.tileSize * LANE));
+    p.y = Math.max(0, sampleHeight(this.world, p.x, p.z));
+    root.position.copyFrom(p);
+    const turn = Math.atan2(dir.x, dir.z) - root.rotation.y;
+    root.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * 4);
+  }
+
+  /** القوافل: موضع كل عربة من الساعة وطريق القافلة وحدهما / Caravans: each cart's place comes from the hour and the route alone */
+  private travel(dt: number): void {
+    const { caravan: way, hour, hours, cartPace } = this.day;
+    for (const w of this.wagons) {
+      const state = way ? caravanAt(hour, w.arrives, way, hours, cartPace) : null;
+      const d = state && state.at !== 'away' ? state.d - w.index * GAP : -1;
+      const appears = !w.root.isEnabled();
+      w.root.setEnabled(d >= 0);
+      if (d < 0 || !way || !state || state.at === 'away') continue;
+      const { at, dir } = this.along(way.points, d);
+      this.drive(w.root, at, state.inward ? dir : dir.scale(-1), appears ? 1 : dt);
+    }
+  }
+
+  /** النقطة والاتجاه بعد مسافة من طريق / The point and direction after a distance along a way */
+  private along(points: Spot[], d: number): { at: Vector3; dir: Vector3 } {
+    let left = d;
+    for (let i = 1; ; i++) {
+      const [a, b] = [points[i - 1], points[i]];
+      const length = Math.hypot(b.x - a.x, b.z - a.z);
+      if (left > length && i < points.length - 1) {
+        left -= length;
+        continue;
+      }
+      const [from, to] = [this.at(a), this.at(b)];
+      return { at: Vector3.Lerp(from, to, Math.min(1, left / (length || 1))), dir: to.subtract(from) };
     }
   }
 
   private corner(key: string): Vector3 {
-    const [cx, cz] = key.split(',').map(Number);
-    const { x, z } = this.layout.shown(cx, cz);
+    const [x, z] = key.split(',').map(Number);
+    return this.at({ x, z });
+  }
+
+  /** نقطة شبكة حيث يظهر طريقها / A grid point where its road appears */
+  private at(p: Spot): Vector3 {
+    const { x, z } = this.layout.shown(p.x, p.z);
     const { halfX, halfZ } = worldHalfExtents(this.world);
     const s = this.world.settings.tileSize;
     return new Vector3(x * s - halfX, 0, z * s - halfZ);

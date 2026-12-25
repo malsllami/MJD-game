@@ -15,7 +15,7 @@ import { isUpgrading } from '../core/levels';
 import type { BuildingDef, GameState, PlacedBuilding, World } from '../core/types';
 import { sampleHeight, tileCenter } from '../core/world-gen';
 import { hash, roadSide, stanceOf, type Stance } from './building-stance';
-import { PANES } from '../assets/oasis-kit';
+import { GOODS, PANES, SHUTTERS } from '../assets/oasis-kit';
 import { paneMaterial, shapeMesh } from './oasis-mesh';
 import { POND_RADIUS, pondMesh } from './water-surface';
 
@@ -73,6 +73,8 @@ export async function spawnParts(library: ModelLibrary, scene: Scene, parent: Tr
       mesh.position.set(p.x, p.y ?? 0, p.z);
       mesh.rotation.y = p.yaw ?? 0;
       mesh.receiveShadows = true;
+      // المصاريع تظهر ليلًا فقط / Shutters show only at night
+      if (p.path.endsWith(SHUTTERS)) mesh.setEnabled(false);
       all.push(mesh);
       return;
     }
@@ -106,6 +108,7 @@ export function partsFor(style: string, uid: string, era: Era): Look {
 
 export class BuildingModels {
   private readonly models = new Map<string, Model>();
+  private shopsOpen = true;
 
   constructor(
     private readonly scene: Scene,
@@ -174,6 +177,25 @@ export class BuildingModels {
     if (model.lit === lit) return;
     model.lit = lit;
     for (const m of model.meshes) if (m.name.startsWith(PANES)) m.material = paneMaterial(this.scene, lit);
+  }
+
+  /** محلات الأسواق: البضائع نهارًا والمصاريع ليلًا / The markets' shops: goods by day and shutters by night */
+  setShops(open: boolean): void {
+    if (open === this.shopsOpen) return;
+    this.shopsOpen = open;
+    for (const model of this.models.values()) if (model.done) this.trade(model);
+  }
+
+  private trade(model: Model): void {
+    for (const m of model.meshes) {
+      if (m.name.endsWith(GOODS)) m.setEnabled(this.shopsOpen);
+      else if (m.name.endsWith(SHUTTERS)) m.setEnabled(!this.shopsOpen);
+    }
+  }
+
+  /** اتجاه المبنى المرسوم / The drawn building's heading */
+  headingOf(uid: string): number {
+    return this.models.get(uid)?.root.rotation.y ?? 0;
   }
 
   private freeze(model: Model, frozen: boolean): void {
@@ -295,13 +317,14 @@ export class BuildingModels {
 
   /** إظهار القطع التي بلغها الإنشاء / Show the pieces construction has reached */
   private progress(model: Model, t: number): void {
-    for (const m of model.meshes) m.setEnabled(t >= (model.reveal.get(m) ?? 0));
+    for (const m of model.meshes) if (!m.name.endsWith(SHUTTERS)) m.setEnabled(t >= (model.reveal.get(m) ?? 0));
   }
 
   /** المبنى المكتمل: كل القطع ظاهرة وتُزال السقالة / The finished building: every piece shown and the scaffold removed */
   private finish(model: Model): void {
     model.done = true;
     for (const m of model.meshes) m.setEnabled(true);
+    this.trade(model);
     model.scaffold?.dispose();
     model.scaffold = null;
   }

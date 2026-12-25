@@ -83,6 +83,11 @@ export interface WorldSettings {
   fertileAwayPercent: number;
   /** سرعة إنتاج المزرعة المروية بالمئة / An irrigated farm's output speed, in percent */
   irrigationSpeedPercent: number;
+  /** ساعات البوابة والسوق في يوم اللعبة (0 إلى 24)، للمشهد فقط / Gate and market hours in the game day (0 to 24), for the scene only */
+  gateOpenHour: number;
+  gateCloseHour: number;
+  marketOpenHour: number;
+  marketCloseHour: number;
 }
 
 /** المنطقة المقترحة للمبنى / A building's suggested zone */

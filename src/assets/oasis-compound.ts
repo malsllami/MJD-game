@@ -3,8 +3,8 @@
 //
 // المدخل والساحة بنفس مواضع village-kit حتى تتطابق مع الطرق والبلاط. / The entrance and plaza keep village-kit's places so roads and paving line up.
 
-import { house, lantern, PANES, SHAPES } from './oasis-kit';
-import { awning, banner, basket, boulder, crate, CREAM, door, GOLD, jar, LEAF, lowWall, palm, PLASTER, RED, REED, room, rug, scatter, shelter, squareTower, tuft, WHEAT, WOOD, type Manner, type Shape } from './oasis-shapes';
+import { house, PANES, SHAPES } from './oasis-kit';
+import { awning, banner, basket, boulder, crate, CREAM, door, GOLD, jar, lantern, LEAF, lowWall, palm, PLASTER, RED, REED, room, rug, scatter, shelter, squareTower, tuft, WHEAT, WOOD, type Manner, type Shape } from './oasis-shapes';
 import { COMPOUND_ENTRANCE_X, GARDEN_SIDE, TILE_METRES, type Assembly, type KitPiece } from './village-kit';
 
 /** نصف فتحة المدخل بالمتر / Half the entrance opening in metres */

@@ -10,6 +10,9 @@ function distanceToGovernment(state: GameState, x: number, z: number): number {
   return Math.max(Math.abs(x - state.settlement.x), Math.abs(z - state.settlement.z));
 }
 
+/** بعد السوق المقترح عن مركز مجمع الحكم: مربعان حول المجمع / The market's suggested distance from the compound's centre: two tiles around it */
+const marketReach = (state: GameState): number => (state.settlement.radius ?? 0) + 2;
+
 /** عدد المربعات بصيغته العربية / A tile count in its Arabic form */
 function tiles(n: number, format: (n: number) => string): string {
   if (n === 1) return 'مربع واحد';
@@ -25,6 +28,8 @@ function tiles(n: number, format: (n: number) => string): string {
  */
 export function zoneTest(defs: GameDefinitions, state: GameState, building: BuildingDef, now: number): ((x: number, z: number) => boolean) | null {
   const { adminZoneRadius, residentialZoneRadius, industrialRoadDistance } = defs.world;
+  // السوق المركزي جوار ساحة مجمع الحكم / The central market sits beside the compound's square
+  if (building.id === defs.world.marketBuilding) return (x, z) => distanceToGovernment(state, x, z) <= marketReach(state);
   const barred = isOutwork(building) ? barredToOutworks(state, defs) : new Set<string>();
   switch (building.zone) {
     case 'residential':
@@ -61,6 +66,7 @@ export function placementAdvice(
   if (!test || test(tile.x, tile.z)) return null;
   const { adminZoneRadius, residentialZoneRadius, industrialRoadDistance, governmentName } = defs.world;
   const government = governmentName || 'مبنى الحكم';
+  if (building.id === defs.world.marketBuilding) return `يُنصح ببناء ${building.name} جوار ساحة ${government} (على بعد ${tiles(marketReach(state), format)} أو أقل) ليصله الناس والقوافل`;
   switch (building.zone) {
     case 'residential':
       return `يُنصح ببناء المساكن قرب ${government} (على بعد ${tiles(residentialZoneRadius, format)} أو أقل) لتبقى القرية متماسكة`;

@@ -9,6 +9,7 @@
 import { Color3, Matrix, Mesh, MeshBuilder, PointLight, Quaternion, StandardMaterial, TransformNode, Vector3, type Scene, type ShadowGenerator } from '@babylonjs/core';
 import { banner, MUD, MUD_DARK, PLASTER, scatter, squareTower, STONE, triangleBand, WOOD, WOOD_DARK, type Manner, type Shape } from '../assets/oasis-shapes';
 import { edgeCorners, isUnderConstruction, tileKey } from '../core/economy';
+import { gateOpenings, outwardOf, type Opening } from '../core/gate-plan';
 import type { BuildingDef, GameState, WallStyle, World } from '../core/types';
 import { sampleHeight, worldHalfExtents } from '../core/world-gen';
 import { TILE_METRES } from '../assets/village-kit';
@@ -29,12 +30,18 @@ const GATE_HALF = 2.2;
 const SMALL_GATE_HALF = 1.2;
 /** الأبراج على الزوايا كل هذا العدد من الأضلاع على الأقل / Towers on corners at least this many edges apart */
 const TOWER_EVERY = 3;
+/** بعد فتحة الحراسة عن مركز البوابة، ونصف عرضها وارتفاعها بالمتر / The guards' wicket: its distance from the gate's centre, half width and height in metres */
+export const WICKET_ALONG = 1.15;
+const WICKET_HALF = 0.42;
+const WICKET_HEIGHT = 1.8;
 /** لون اللهب وضوء المصباح ليلًا / The flame colour and the lamp light at night */
 const FIRE = new Color3(1, 0.52, 0.16);
 const LAMP = new Color3(1, 0.84, 0.5);
 /** زيادة ارتفاع أبراج البوابة الرئيسية والصغيرة عن السور بالمتر / How much taller the main and small gates stand than the wall, in metres */
 const GATE_RISE = 2.8;
 const SMALL_GATE_RISE = 0.7;
+/** عمق سطح البرج تحت حافته بالمتر / How deep a tower's roof lies below its rim, in metres */
+const TOWER_PARAPET = 0.6;
 /** تفاوت ارتفاع مقاطع سور الطين / How much mud wall sections vary in height */
 const UNEVEN = 0.09;
 /** نصف سماكة الضغط على السور بالمربعات / The tap's half thickness on a wall, in tiles */
@@ -54,6 +61,12 @@ export class VillageWall {
   private readonly lamps: PointLight[] = [];
   private night = 0;
   private bodies: WallBody[] = [];
+  /** مصاريع البوابات الرئيسية ومفاصلها، وانفتاحها الآن / The main gates' leaves on their hinges, and how open they are */
+  private readonly leaves: { hinge: TransformNode; swing: number }[] = [];
+  private readonly wickets: Mesh[] = [];
+  private towers: { x: number; z: number; tops: Vector3[] }[] = [];
+  private open = 1;
+  private wicket = 0;
 
   constructor(
     private readonly scene: Scene,
@@ -84,6 +97,9 @@ export class VillageWall {
     this.root?.dispose();
     for (const l of this.lamps) l.dispose();
     this.lamps.length = 0;
+    this.leaves.length = 0;
+    this.wickets.length = 0;
+    this.towers = [];
     this.root = null;
     const height = STYLES[look].height;
     this.bodies = [...walls.map((edge) => ({ edge, height: height * this.metre })), ...gates.map((edge) => ({ edge, height: (height + SMALL_GATE_RISE) * this.metre }))];
@@ -92,7 +108,28 @@ export class VillageWall {
     const openings = gateOpenings(gates);
     this.drawWall(look, this.segments([...walls, ...gates], openings.map((o) => ({ at: this.point(o.x, o.z), half: o.main ? GATE_HALF : SMALL_GATE_HALF }))));
     if (STYLES[look].tower) this.drawTowers(look, walls);
-    for (const o of openings) this.drawGate(look, o);
+    for (const o of openings) this.drawGate(look, o, outwardOf(o, state.settlement));
+    this.turnLeaves();
+  }
+
+  /** انفتاح المصاريع وفتحة الحراسة من 0 إلى 1؛ شكلي لا يقطع الطرق / How open the leaves and the wicket are, 0 to 1; visual only, it cuts no road */
+  setGate(open: number, wicket: number): void {
+    if (open === this.open && wicket === this.wicket) return;
+    this.open = open;
+    this.wicket = wicket;
+    this.turnLeaves();
+  }
+
+  /** سطحا برجي البوابة عند موضع / The roofs of the two towers of the gate at a place */
+  lookouts(x: number, z: number): Vector3[] {
+    return this.towers.find((t) => t.x === x && t.z === z)?.tops ?? [];
+  }
+
+  private turnLeaves(): void {
+    // حركة ناعمة عند الطرفين / Eased at both ends
+    const eased = this.open * this.open * (3 - 2 * this.open);
+    for (const { hinge, swing } of this.leaves) hinge.rotation.y = swing * eased;
+    for (const w of this.wickets) w.rotation.y = this.wicket * 1.3;
   }
 
   /** ضلع السور المرسوم تحت شعاع النظر، من أسفله إلى أعلاه، أو null / The drawn wall edge under the view ray, foot to top, or null */
@@ -165,10 +202,10 @@ export class VillageWall {
   }
 
   /**
-   * البوابة: برجان وعارضة ومصراعان مفتوحان للداخل، وأمامها ووراءها مواقد نار وضوء ليلي؛ والصغيرة دعامتان وفانوس
-   * The gate: two towers, a lintel and leaves opened inward, with fire braziers on both faces and a night light; a small gate is two piers and a lantern
+   * البوابة: برجان وعارضة ومصراعان يدوران نحو الخارج، وأمامها ووراءها مواقد نار وضوء ليلي؛ والصغيرة دعامتان وفانوس
+   * The gate: two towers, a lintel and leaves swinging outward, with fire braziers on both faces and a night light; a small gate is two piers and a lantern
    */
-  private drawGate(style: WallStyle, opening: Opening): void {
+  private drawGate(style: WallStyle, opening: Opening, outward: number): void {
     const m = this.metre;
     const p = this.point(opening.x, opening.z);
     const turn = Quaternion.FromEulerAngles(0, opening.horizontal ? 0 : Math.PI / 2, 0);
@@ -183,6 +220,8 @@ export class VillageWall {
       this.instances(MeshBuilder.CreateBox('lantern', { size: 1 }, this.scene), this.material('lantern'), [lantern], false);
       return;
     }
+    this.hangLeaves(style, p, turn, outward);
+    this.towers.push({ x: opening.x, z: opening.z, tops: [-1, 1].map((s) => at(s * (GATE_HALF + 0.9), STYLES[style].height + GATE_RISE - TOWER_PARAPET, 0)) });
     const flames = BRAZIERS.map(([x, z]) => Matrix.Compose(new Vector3(0.62 * m, 1.05 * m, 0.62 * m), Quaternion.Identity(), at(x, 1.75, z)));
     this.instances(MeshBuilder.CreateCylinder('flame', { height: 1, diameterTop: 0, diameterBottom: 1, tessellation: 7 }, this.scene), this.material('flame'), flames, false);
     const light = new PointLight('gate-light', at(0, 2.6, 0), this.scene);
@@ -191,6 +230,34 @@ export class VillageWall {
     light.range = GATE_LIGHT_TILES * this.world.settings.tileSize;
     light.intensity = 1.6 * this.night;
     this.lamps.push(light);
+  }
+
+  /** المصراعان على مفصليهما، وفي أحدهما فتحة الحراسة / The two leaves on their hinges, one holding the guards' wicket */
+  private hangLeaves(style: WallStyle, at: Vector3, turn: Quaternion, outward: number): void {
+    const m = this.metre;
+    const gate = new TransformNode('gate-leaves', this.scene);
+    gate.parent = this.root;
+    gate.position.copyFrom(at);
+    gate.rotationQuaternion = turn;
+    gate.scaling.setAll(m);
+    const add = (mesh: Mesh, parent: TransformNode) => {
+      mesh.parent = parent;
+      mesh.isPickable = false;
+      this.shadows?.addShadowCaster(mesh);
+      return mesh;
+    };
+    const height = lintelOf(style) - 0.1;
+    for (const s of [-1, 1]) {
+      const hinge = new TransformNode('gate-hinge', this.scene);
+      hinge.parent = gate;
+      hinge.position.x = s * (GATE_HALF - 0.04);
+      add(shapeMesh(this.scene, `gate-leaf-${style}-${s}`, leafShapes(-s, height)), hinge);
+      this.leaves.push({ hinge, swing: outward * s * LEAF_SWING });
+      if (s < 0) continue;
+      const wicket = add(shapeMesh(this.scene, 'gate-wicket', [{ kind: 'block', x: -WICKET_HALF, y: 0.06, z: 0, w: WICKET_HALF * 2, h: WICKET_HEIGHT - 0.08, d: 0.1, color: WOOD, surface: 'wood' }]), hinge);
+      wicket.position.x = WICKET_ALONG + WICKET_HALF - GATE_HALF + 0.04;
+      this.wickets.push(wicket);
+    }
   }
 
   /** شكل واحد بنسخ رقيقة كثيرة / One shape drawn as many thin instances */
@@ -242,6 +309,22 @@ function sectionShapes(style: WallStyle): Shape[] {
 /** مواضع المواقد من مركز البوابة الرئيسية بالمتر / The braziers' places from the main gate's centre in metres */
 const BRAZIERS: [number, number][] = [[-GATE_HALF - 0.9, 1.9], [GATE_HALF + 0.9, 1.9], [-GATE_HALF - 0.9, -1.9], [GATE_HALF + 0.9, -1.9]];
 
+/** زاوية انفتاح المصراع / How far a leaf swings */
+const LEAF_SWING = Math.PI * 0.53;
+/** ارتفاع عارضة البوابة الرئيسية / The main gate's lintel height */
+const lintelOf = (style: WallStyle): number => Math.min(STYLES[style].height + GATE_RISE - 1.1, 3.4);
+
+/** مصراع من مفصله نحو dir: ألواح وعوارض؛ والأيمن مقطوع حول فتحة الحراسة / A leaf from its hinge toward dir: boards and battens; the right one is cut around the wicket */
+function leafShapes(dir: number, h: number): Shape[] {
+  const length = GATE_HALF - 0.06;
+  const board = (from: number, to: number, y: number, top: number): Shape => ({ kind: 'block', x: dir * (from + to) / 2, y, z: 0, w: to - from, h: top - y, d: 0.14, color: WOOD_DARK, surface: 'wood' });
+  const batten = (y: number, from = 0): Shape => ({ kind: 'block', x: dir * (from + length) / 2, y, z: 0, w: length - from - 0.04, h: 0.16, d: 0.22, color: WOOD, surface: 'wood' });
+  if (dir > 0) return [board(0, length, 0.05, h), batten(0.4), batten(h * 0.5), batten(h - 0.45)];
+  const near = GATE_HALF - 0.04 - WICKET_ALONG - WICKET_HALF;
+  const far = near + WICKET_HALF * 2;
+  return [board(0, near, 0.05, h), board(far, length, 0.05, h), board(near, far, WICKET_HEIGHT, h), batten(h - 0.45), batten(WICKET_HEIGHT + 0.06)];
+}
+
 /** بوابة على محور x / A gate along x */
 function gateShapes(style: WallStyle, main: boolean): Shape[] {
   const { height, width, manner } = STYLES[style];
@@ -251,7 +334,7 @@ function gateShapes(style: WallStyle, main: boolean): Shape[] {
   const tall = height + (main ? GATE_RISE : SMALL_GATE_RISE);
   const out: Shape[] = [-1, 1].flatMap((s) => (main ? squareTower(manner, s * (half + 0.9), 0, pier, tall) : [{ kind: 'block', x: s * (half + 0.35), y: 0, z: 0, w: pier, h: tall, d: width + 0.4, round: 0.2, batter: 0.06, color: MUD } as Shape]));
   if (!main) return [...out, { kind: 'block', x: 0, y: tall - 0.5, z: 0, w: half * 2 + 0.4, h: 0.28, d: 0.36, color: WOOD, surface: 'wood' }];
-  const lintel = Math.min(tall - 1.1, 3.4);
+  const lintel = lintelOf(style);
   if (najdi) {
     out.push({ kind: 'block', x: 0, y: lintel, z: 0, w: half * 2 + 0.3, h: 1, d: 1.1, color: MUD }, ...triangleBand(0, lintel + 0.35, 0, half * 2, 1.12, 0.36));
     for (let i = -3; i <= 3; i++) out.push({ kind: 'plate', outline: 'merlon', x: i * 0.62, y: lintel + 0.95, z: 0, w: 0.56, h: 0.6, d: 0.3, color: PLASTER });
@@ -259,44 +342,7 @@ function gateShapes(style: WallStyle, main: boolean): Shape[] {
     out.push({ kind: 'block', x: 0, y: lintel, z: 0, w: half * 2 + 1, h: 0.36, d: 0.5, color: WOOD, surface: 'wood' });
   }
   out.push(...banner(-half - 1.4, 1.15, 4.6), ...banner(half + 0.3, 1.15, 4.6));
-  // مصراعان مفتوحان / Two open leaves
-  for (const s of [-1, 1]) out.push({ kind: 'block', x: s * (half - 0.12), y: 0.05, z: -1, w: 0.14, h: lintel - 0.2, d: 1.9, color: WOOD_DARK, surface: 'wood' });
   for (const [x, z] of BRAZIERS) out.push({ kind: 'turned', x, y: 0, z, sides: 9, color: STONE, surface: 'stone', profile: [[0, 0.36], [0.2, 0.26], [0.95, 0.24], [1.25, 0.5], [1.3, 0.44]] });
-  return out;
-}
-
-/** فتحة بوابة: مركزها على الشبكة واتجاه السور عندها / A gate opening: its grid centre and the wall's direction there */
-interface Opening {
-  x: number;
-  z: number;
-  horizontal: boolean;
-  /** رئيسية (ضلعان فأكثر) أو صغيرة (ضلع واحد) / Main (two edges or more) or small (one edge) */
-  main: boolean;
-}
-
-/**
- * فتحات البوابات: كل سلسلة أضلاع بوابة متجاورة على خط واحد بوابة واحدة في منتصفها (فضلعا البوابة عند نهاية طريق تتوسطهما زاويته)
- * Gate openings: each run of adjacent gate edges on one line is a single gate at its middle (so two gate edges at a road's end centre on its corner)
- */
-export function gateOpenings(gates: string[]): Opening[] {
-  const left = new Set(gates);
-  const out: Opening[] = [];
-  for (const start of gates) {
-    if (!left.has(start)) continue;
-    const horizontal = start[0] === 'h';
-    const [, rest] = start.split(':');
-    const [sx, sz] = rest.split(',').map(Number);
-    // السلسلة تمتد على طول الخط في الاتجاهين / The run extends along the line both ways
-    let lo = horizontal ? sx : sz;
-    let hi = lo;
-    const key = (i: number) => (horizontal ? `h:${i},${sz}` : `v:${sx},${i}`);
-    while (left.has(key(lo - 1))) lo--;
-    while (left.has(key(hi + 1))) hi++;
-    for (let i = lo; i <= hi; i++) left.delete(key(i));
-    const mid = (lo + hi + 1) / 2;
-    const main = hi > lo;
-    out.push(horizontal ? { x: mid, z: sz, horizontal, main } : { x: sx, z: mid, horizontal, main });
-  }
   return out;
 }
 

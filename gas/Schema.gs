@@ -82,6 +82,11 @@ const WORLD_SETTINGS = [
   { key: 'احتمال الخصوبة بعيدا عن الماء', field: 'fertileAwayPercent', type: 'number', description: 'احتمال الأرض الخصبة في قطعة بعيدة عن الماء كنسبة مئوية من احتمالها قرب الماء' },
   // إضافة الري (addIrrigation) / Irrigation addition
   { key: 'سرعة الإنتاج مع الري', field: 'irrigationSpeedPercent', type: 'number', description: 'سرعة إنتاج المزرعة المتصلة بقناة ري من البئر كنسبة مئوية من سرعتها بلا ري' },
+  // إضافة يوم المدينة (addDayCycle): تحرك المشهد فقط ولا تغيّر الإنتاج / City day addition: moves the scene only, never production
+  { key: 'ساعة فتح البوابة', field: 'gateOpenHour', type: 'number', description: 'ساعة فتح بوابة السور في يوم اللعبة من 0 إلى 24؛ 5.5 تعني الخامسة والنصف' },
+  { key: 'ساعة إغلاق البوابة', field: 'gateCloseHour', type: 'number', description: 'ساعة بدء إغلاق بوابة السور؛ تنتظر العائدين نصف ساعة على الأكثر' },
+  { key: 'ساعة فتح السوق', field: 'marketOpenHour', type: 'number', description: 'ساعة فتح السوق المركزي وسوق البوابة' },
+  { key: 'ساعة إغلاق السوق', field: 'marketCloseHour', type: 'number', description: 'ساعة إغلاق السوق المركزي وسوق البوابة، قبل إغلاق البوابة' },
 ];
 
 /**

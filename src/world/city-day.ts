@@ -1,0 +1,158 @@
+// مسؤولية الملف: يوم المدينة في المشهد — يجمع ساعة اللعبة برحلات العمال والباعة والبوابة والسوقين والقوافل. عرض فقط: لا يكتب في حالة الدولة ولا يحفظ شيئًا
+// File responsibility: the city's day in the scene — joins the game hour with workers' and vendors' trips, the gate, both markets and the caravans. Display only: it never writes to the nation's state or saves anything
+
+import type { Scene, ShadowGenerator } from '@babylonjs/core';
+import { clearingTrips, commutes, cornersOf, gatheringPlace, roadLinks, roadRoute, type Commute } from '../core/commute';
+import { dayHours, DayRoster, gateAt, marketOpenAt, pacePerHour, planDay, whereIs, type CaravanRoute, type DayHours, type DayPlan, type GateState } from '../core/day-cycle';
+import { connectedRoads, staffingAt, tileKey } from '../core/economy';
+import { cityGate, gatePoint, isClear, marketTrips, outwardOf, stallSites, WAITING, type Obstacles, type Opening, type Spot, type StallSite } from '../core/gate-plan';
+import { enclosedTiles } from '../core/outskirts';
+import type { GameDefinitions, GameState, World } from '../core/types';
+import { GateMarket } from './gate-market';
+
+/** سرعة المشي وسرعة العربات بالمربعات في الثانية / Walking and cart speeds in tiles per second */
+export const WALK_SPEED = 0.32;
+export const CART_SPEED = 0.22;
+/** ما يبقى من المارة ليلًا / The share of walkers left at night */
+const NIGHT_WALKERS = 0.25;
+/** بداية طريق القوافل خارج البوابة بالمربعات / Where the caravans' way begins outside the gate, in tiles */
+const CARAVAN_START = 6;
+
+/** عامل أو بائع بخطة يومه ومساره / A worker or vendor with the day's plan and route */
+export type Commuter = Commute & DayPlan;
+
+export interface CityGate {
+  opening: Opening;
+  /** نقطة بالمربعات: على طول السور، ونحو الخارج / A point in tiles: along the wall, and outward */
+  at(along: number, out: number): Spot;
+}
+
+/** طريق القافلة بنقاط متتابعة / A caravan's way as successive points */
+export interface CaravanWay extends CaravanRoute {
+  points: Spot[];
+}
+
+export class CityDay {
+  readonly hours: DayHours;
+  readonly cartPace: number;
+  private readonly walkPace: number;
+  private readonly roster = new DayRoster<Commuter>();
+  private readonly market: GateMarket;
+  private stalls: { site: StallSite; clear: boolean }[] = [];
+  private waiting: StallSite | null = null;
+  private placed = '';
+  private state: GateState = { state: 'open', open: 1 };
+  /** بوابة المدينة، أو null بلا بوابة رئيسية / The city's gate, or null without a main gate */
+  gate: CityGate | null = null;
+  caravan: CaravanWay | null = null;
+  /** الطرق داخل السور، يمشي عليها المارة والعربات / Roads inside the wall, for walkers and carts */
+  streets = new Map<string, string[]>();
+  /** زوايا الطرق عند أبواب البيوت والساحة / Road corners at homes' doors and the square */
+  doors = new Set<string>();
+
+  constructor(
+    scene: Scene,
+    private readonly world: World,
+    private readonly defs: GameDefinitions,
+    shadows: ShadowGenerator | null,
+    private readonly fraction: () => number,
+    private readonly stage: { setGate(open: number, wicket: number): void; setShops(open: boolean): void },
+  ) {
+    this.hours = dayHours(defs.world);
+    this.walkPace = pacePerHour(WALK_SPEED, defs.world.dayLengthMinutes);
+    this.cartPace = pacePerHour(CART_SPEED, defs.world.dayLengthMinutes);
+    this.market = new GateMarket(scene, world, shadows);
+    scene.onBeforeRenderObservable.add(() => this.turn());
+  }
+
+  /** ساعة اللعبة من 0 إلى 24 / The game hour, 0 to 24 */
+  get hour(): number {
+    return this.fraction() * 24;
+  }
+
+  get gateState(): GateState {
+    return this.state;
+  }
+
+  /** من هم خارج بيوتهم الآن، عمالًا ثم باعة وزوارًا / Whoever is out of their home now: workers, then vendors and visitors */
+  get crowd(): { workers: Commuter[]; traders: Commuter[] } {
+    const { hour } = this;
+    const up = this.roster.all.filter((p) => whereIs(p, hour).at !== 'home');
+    const trading = (p: Commuter) => p.trade === 'vendor' || p.trade === 'visitor';
+    return { workers: up.filter((p) => !trading(p)), traders: up.filter(trading) };
+  }
+
+  /** عدد المارة من السكان حسب الوقت / The number of walkers from the residents, by time of day */
+  walkers(residents: number): number {
+    const { hour, hours } = this;
+    return Math.max(0, Math.floor(residents * (hour >= hours.gateOpen && hour < hours.gateClose ? 1 : NIGHT_WALKERS)));
+  }
+
+  /** مربعات الأكشاك الظاهرة، خالية من النخيل / The visible stalls' tiles, kept free of palms */
+  get marketTiles(): string[] {
+    const spots = [...this.stalls.filter((s) => s.clear).map((s) => s.site), ...(this.waiting ? [this.waiting] : [])];
+    return spots.flatMap(({ x, z }) => [-0.2, 0.2].flatMap((dx) => [-0.2, 0.2].map((dz) => tileKey(Math.floor(x + dx), Math.floor(z + dz)))));
+  }
+
+  /** ما حول البوابة عند تغيّر البناء: مواضع الأكشاك ثابتة، ويُعاد فحص ما يحجبها فقط / The gate's surroundings when anything built changes: stall places are fixed and only what blocks them is rechecked */
+  place(state: GameState, gates: string[], obstacles: Obstacles): void {
+    const opening = cityGate(gates, state.settlement);
+    const key = opening ? `${opening.x},${opening.z},${opening.horizontal}` : '';
+    if (key !== this.placed) {
+      this.placed = key;
+      this.stalls = opening ? stallSites(this.world.settings.seed, opening, state.settlement).map((site) => ({ site, clear: false })) : [];
+    }
+    const { settlement } = state;
+    this.gate = opening && { opening, at: (along, out) => gatePoint(opening, settlement, along, out) };
+    for (const s of this.stalls) s.clear = isClear(s.site, obstacles);
+    const rest = this.gate?.at(...WAITING);
+    // المربط بمحاذاة الطريق / The hitching rail runs beside the road
+    const site = rest && opening ? { ...rest, yaw: (opening.horizontal ? Math.PI / 2 : 0) + (outwardOf(opening, settlement) > 0 ? 0 : Math.PI), kind: 0 } : null;
+    this.waiting = site && isClear(site, obstacles) ? site : null;
+    this.turn();
+  }
+
+  /** خطط اليوم من حالة القرية الآن / The day's plans from the village's state now */
+  sync(state: GameState, now: number): void {
+    const { defs, hours } = this;
+    const roads = connectedRoads(state, now);
+    const links = roadLinks(roads);
+    const inside = enclosedTiles(state, defs);
+    const within = (k: string) => {
+      const [x, z] = k.split(',').map(Number);
+      return !inside.size || [[0, 0], [-1, 0], [0, -1], [-1, -1]].every(([dx, dz]) => inside.has(tileKey(x + dx, z + dz)));
+    };
+    this.streets = new Map([...links].filter(([k]) => within(k)).map(([k, next]) => [k, next.filter(within)]));
+    const housing = new Set(defs.buildings.filter((b) => b.housing).map((b) => b.id));
+    this.doors = new Set([...state.buildings.filter((b) => housing.has(b.buildingId)), gatheringPlace(state)].flatMap(cornersOf));
+
+    const employed = [...staffingAt(state, defs, now).values()].reduce((n, s) => n + s.assigned, 0);
+    const open = this.stalls.filter((s) => s.clear).map((s) => s.site);
+    const trips = [...commutes(state, defs, now), ...clearingTrips(state, defs, now), ...(this.gate ? marketTrips(state, links, this.gate.opening, open, state.population - employed) : [])];
+    this.roster.sync(trips.flatMap((t) => planDay(t, hours, this.walkPace) ?? []), this.hour);
+    this.caravan = this.gate ? this.wayIn(state, links, now) : null;
+  }
+
+  /** طريق القافلة: من الخارج، فالمربط، فالبوابة، ثم إلى السوق المركزي أو الساحة / A caravan's way: from outside to the hitching rail, the gate, then the central market or the square */
+  private wayIn(state: GameState, links: Map<string, string[]>, now: number): CaravanWay | null {
+    const gate = this.gate!;
+    const market = state.buildings.find((b) => b.buildingId === this.defs.world.marketBuilding && b.completesAt <= now);
+    const inner = roadRoute(links, [tileKey(gate.opening.x, gate.opening.z)], [market ?? gatheringPlace(state)]);
+    if (!inner || inner.length < 2) return null;
+    const [along, out] = WAITING;
+    const outer = [gate.at(0, CARAVAN_START), gate.at(0, out + 1), gate.at(along * 0.45, out), gate.at(0, out - 1)];
+    const city = inner.map((k) => { const [x, z] = k.split(',').map(Number); return { x, z }; });
+    const length = (points: Spot[]) => points.slice(1).reduce((n, p, i) => n + Math.hypot(p.x - points[i].x, p.z - points[i].z), 0);
+    return { points: [...outer, ...city], toWait: length(outer.slice(0, 3)), toGate: length([...outer.slice(2), city[0]]), toMarket: length(city) };
+  }
+
+  /** حالة البوابة والسوقين هذا الإطار / The gate's and both markets' state this frame */
+  private turn(): void {
+    const { hour, hours } = this;
+    this.state = gateAt(hour, hours, this.roster.lastIn);
+    const late = this.roster.latecomers.size ? this.roster.all.some((p) => this.roster.latecomers.has(p.id) && whereIs(p, hour).at === 'wicket') : false;
+    this.stage.setGate(this.state.open, late ? 1 : 0);
+    this.stage.setShops(marketOpenAt(hour, hours));
+    this.market.show(this.stalls.map((s, i) => ({ ...s, open: marketOpenAt(hour, hours, i) })), this.waiting);
+  }
+}

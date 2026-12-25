@@ -8,7 +8,6 @@ import { sampleHeight, tileAtPoint, tileCenter, worldHalfExtents } from '../core
 import { ModelLibrary } from '../assets/model-library';
 import { DayNight } from './day-night';
 import { Nature } from './nature';
-import { People } from './people';
 import { GroundPainter } from './ground-material';
 import { TerrainSurface } from './terrain-surface';
 import { adaptResolution } from './adaptive-resolution';
@@ -57,8 +56,8 @@ export interface GameScene {
   readonly library: ModelLibrary;
   /** الأشجار والصخور / Trees and rocks */
   readonly nature: Nature;
-  /** العمال والمارة المتحركون / Moving workers and passers-by */
-  readonly people: People;
+  /** أقصى شخصيات ظاهرة حسب الجودة / Most characters shown, by quality */
+  readonly maxPeople: number;
   /** رسم التراب والتربة على الأرض (العالم المستوي فقط) / Painting dirt and soil on the ground (flat world only) */
   readonly ground: GroundPainter | null;
   /** ربط مجسم بمربعه حتى يحدد النقر عليه ذلك المربع / Bind a mesh to its tile so clicking it selects that tile */
@@ -110,8 +109,6 @@ export function createGameScene(canvas: HTMLCanvasElement, world: World, defs: G
     inner: defs.stages[0]?.territoryRadius ?? 0, depth: defs.world.clearingSeconds > 0 ? defs.world.frontierDepth : 0, gap: defs.world.frontierGap,
   });
   void nature.build(env.shadows);
-  const people = new People(scene, world, preset.maxPeople, env.shadows);
-
   const heightAt = (x: number, z: number): number => sampleHeight(world, x, z);
   const tileAnchor = (t: { x: number; z: number }): Vector3 => {
     const c = tileCenter(world, t.x, t.z);
@@ -206,7 +203,7 @@ export function createGameScene(canvas: HTMLCanvasElement, world: World, defs: G
     library,
     nature,
     ground,
-    people,
+    maxPeople: preset.maxPeople,
     registerPickable: (mesh, tile) => tileOfMesh.set(mesh, tile),
     unregisterPickable: (mesh) => tileOfMesh.delete(mesh),
     onTileClick: (handler) => clickHandlers.push(handler),
