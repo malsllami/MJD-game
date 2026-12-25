@@ -6,17 +6,30 @@
 //
 // الطرق تُرسم في road-network وليس هنا. / Roads are drawn by road-network, not here.
 
-import { Color3, Mesh, MeshBuilder, Scene, StandardMaterial, Texture, TransformNode, Vector3, type AbstractMesh, type Material, type PBRMaterial, type ShadowGenerator } from '@babylonjs/core';
+import { Color3, Mesh, MeshBuilder, Scene, StandardMaterial, TransformNode, Vector3, type AbstractMesh, type ShadowGenerator } from '@babylonjs/core';
 import { looksFor, styleOf, type Era, type Look } from '../assets/catalog';
-import { FLAG_POLE, LOW_WALL, ROOF_MATERIAL, WATER_SURFACE, roofTexture, type RoofColor } from '../assets/village-kit';
+import { TILE_METRES, WATER_SURFACE } from '../assets/village-kit';
 import type { ModelLibrary } from '../assets/model-library';
 import { isRoad, isUnderConstruction, PAVING_MODELS } from '../core/economy';
 import { isUpgrading } from '../core/levels';
 import type { BuildingDef, GameState, PlacedBuilding, World } from '../core/types';
 import { sampleHeight, tileCenter } from '../core/world-gen';
+import { hash, roadSide, stanceOf, type Stance } from './building-stance';
+import { PANES } from '../assets/oasis-kit';
+import { paneMaterial, shapeMesh } from './oasis-mesh';
+import { POND_RADIUS, pondMesh } from './water-surface';
 
 /** حصة أول الإنشاء التي لا يظهر فيها إلا الأساس والسقالة / The opening share of construction showing only the site and scaffold */
 const SITE_SHARE = 0.1;
+/** فوهة الدخان لكل نمط بالمتر، وبيت من كل ثلاثة يطبخ أهله / Each style's smoke outlet in metres; one house in three is cooking */
+const HEARTHS: Record<string, { at: [number, number, number]; share: number }> = {
+  smithy: { at: [2.5, 2.8, -1.4], share: 1 },
+  'house-smith': { at: [2.8, 2.8, 0.2], share: 1 },
+  house: { at: [-0.6, 3.3, -2.4], share: 3 },
+};
+
+/** الأنماط التي عند بابها فانوس / The styles with a lantern by the door */
+const LANTERNS = /^(house|civic|development|bank|smithy|industry|tower|palace|market)/;
 
 interface Model {
   root: TransformNode;
@@ -27,84 +40,52 @@ interface Model {
   scaffold: Mesh | null;
   done: boolean;
   era: Era;
+  style: string;
+  stance: Stance;
+  /** مكتمل وثابت: مصفوفاته مجمّدة فلا تُحسب كل إطار / Finished and still: its matrices are frozen, not recomputed every frame */
+  frozen: boolean;
+  /** نوافذه وفوانيسه مضاءة ليلًا / Its windows and lanterns are lit at night */
+  lit: boolean;
 }
 
 /**
- * يُنشئ شكل المبنى تحت عقدة أم: قطع مضبوطة على المربع، أو مبنى مجمّع بالمتر يُصغَّر كله ليناسب المربع
- * Spawns a look under a parent: tile-fitted parts, or a metre-based assembly scaled as a whole to fit the tile
+ * يُنشئ شكل المبنى تحت عقدة أم: قطعه بالمتر تُصغَّر كلها ليناسب المربع
+ * Spawns a look under a parent: its metre-based pieces scaled as a whole to fit the tile
  */
 export async function spawnParts(library: ModelLibrary, scene: Scene, parent: TransformNode, look: Look, tileSize: number): Promise<AbstractMesh[]> {
-  if (!Array.isArray(look)) {
-    const kit = new TransformNode('kit', scene);
-    kit.parent = parent;
-    kit.scaling.setAll((look.size * tileSize) / look.extent);
-    const all: AbstractMesh[] = [];
-    await Promise.all(look.pieces.map(async (p) => {
-      if (p.path === WATER_SURFACE) {
-        // قرص ماء بقطر fit متر / A water disc of fit metres
-        const disc = MeshBuilder.CreateDisc('water', { radius: (p.fit ?? 4) / 2, tessellation: 28 }, scene);
-        disc.rotation.x = Math.PI / 2;
-        disc.parent = kit;
-        disc.position.set(p.x, 0.06, p.z);
-        disc.material = waterMaterial(scene);
-        all.push(disc);
-        return;
-      }
-      if (p.path === LOW_WALL) {
-        const wall = lowWall(scene, p.fit ?? 4);
-        wall.parent = kit;
-        wall.position.set(p.x, 0, p.z);
-        wall.rotation.y = p.yaw ?? 0;
-        all.push(wall);
-        return;
-      }
-      if (p.path === FLAG_POLE) {
-        const flag = flagPole(scene, p.fit ?? 5);
-        flag.parent = kit;
-        flag.position.set(p.x, 0, p.z);
-        all.push(flag);
-        return;
-      }
-      try {
-        const { root, meshes } = await library.spawn(p.path, { footprint: p.fit, yaw: p.yaw });
-        root.parent = kit;
-        root.position.set(p.x, p.y ?? 0, p.z);
-        if (p.roof) for (const m of meshes) if (m.material?.name === ROOF_MATERIAL) m.material = roofMaterial(scene, m.material as PBRMaterial, p.roof);
-        all.push(...meshes);
-      } catch (err) {
-        console.warn('تعذّر تحميل القطعة', p.path, err);
-      }
-    }));
-    return all;
-  }
-  const parts = look;
+  const kit = new TransformNode('kit', scene);
+  kit.parent = parent;
+  kit.scaling.setAll((look.size * tileSize) / look.extent);
   const all: AbstractMesh[] = [];
-  await Promise.all(parts.map(async (p) => {
+  await Promise.all(look.pieces.map(async (p) => {
+    if (p.path === WATER_SURFACE) {
+      // بركة طبيعية بقطر fit متر / A natural pool fit metres across
+      const unit = (p.fit ?? 4) / 2 / POND_RADIUS;
+      const pool = pondMesh(scene, [{ x: 0, z: 0 }], 0, (x, z) => [x * unit, p.y ?? 0.1, z * unit]);
+      pool.parent = kit;
+      pool.position.set(p.x, 0, p.z);
+      all.push(pool);
+      return;
+    }
+    if (p.shapes) {
+      const mesh = shapeMesh(scene, p.path, p.shapes);
+      mesh.parent = kit;
+      mesh.position.set(p.x, p.y ?? 0, p.z);
+      mesh.rotation.y = p.yaw ?? 0;
+      mesh.receiveShadows = true;
+      all.push(mesh);
+      return;
+    }
     try {
-      const { root, meshes } = await library.spawn(p.path, { footprint: p.size * tileSize, yaw: p.yaw });
-      root.parent = parent;
-      root.position.set((p.x ?? 0) * tileSize, 0, (p.z ?? 0) * tileSize);
+      const { root, meshes } = await library.spawn(p.path, { footprint: p.fit, yaw: p.yaw });
+      root.parent = kit;
+      root.position.set(p.x, p.y ?? 0, p.z);
       all.push(...meshes);
     } catch (err) {
-      console.warn('تعذّر تحميل النموذج', p.path, err);
-      const box = MeshBuilder.CreateBox('fallback', { size: p.size * tileSize * 0.8 }, scene);
-      box.parent = parent;
-      box.position.set((p.x ?? 0) * tileSize, p.size * tileSize * 0.4, (p.z ?? 0) * tileSize);
-      all.push(box);
+      console.warn('تعذّر تحميل القطعة', p.path, err);
     }
   }));
   return all;
-}
-
-/** مادة قرميد بلون بديل، مشتركة بين كل الأسقف بنفس اللون / A roof-tile material in an alternate colour, shared by every roof of that colour */
-function roofMaterial(scene: Scene, base: PBRMaterial, color: RoofColor): Material {
-  const name = `${ROOF_MATERIAL}-${color}`;
-  const existing = scene.getMaterialByName(name);
-  if (existing) return existing;
-  const m = base.clone(name);
-  // خامات glTF لا تُقلب رأسيًا / glTF textures are not flipped vertically
-  m.albedoTexture = new Texture(`${import.meta.env.BASE_URL}models/${roofTexture(color)}`, scene, false, false);
-  return m;
 }
 
 /** مادة لون واحد مشتركة بالاسم / A shared single-colour material by name */
@@ -114,61 +95,6 @@ function plainMaterial(scene: Scene, name: string, color: Color3): StandardMater
   const m = new StandardMaterial(name, scene);
   m.diffuseColor = color;
   m.specularColor = new Color3(0.05, 0.05, 0.05);
-  return m;
-}
-
-/** سارية خشبية بعلم أخضر في أعلاها، بطول height متر / A timber pole with a green flag at its top, height metres tall */
-function flagPole(scene: Scene, height: number): Mesh {
-  const pole = MeshBuilder.CreateCylinder('flag-pole', { height, diameter: 0.14, tessellation: 8 }, scene);
-  pole.position.y = height / 2;
-  pole.material = plainMaterial(scene, 'flag-wood', new Color3(0.36, 0.25, 0.15));
-  const cloth = MeshBuilder.CreatePlane('flag-cloth', { width: 1.8, height: 1.1, sideOrientation: Mesh.DOUBLESIDE }, scene);
-  cloth.position.set(0.95, height - 0.65, 0);
-  cloth.material = plainMaterial(scene, 'flag-cloth', new Color3(0.18, 0.42, 0.2));
-  return Mesh.MergeMeshes([pole, cloth], true, true, undefined, false, true)!;
-}
-
-/** ارتفاع السور المنخفض وسمكه بالمتر / The low wall's height and thickness in metres */
-const LOW_WALL_HEIGHT = 1.05;
-const LOW_WALL_DEPTH = 0.55;
-
-/**
- * سور حجري منخفض بطول length متر وغطاء أعرض قليلًا، بخامة حجر حزمة القرية مكررة على طوله
- * A low stone wall length metres long with a slightly wider coping, in the village kit's stone texture repeated along it
- */
-function lowWall(scene: Scene, length: number): Mesh {
-  const body = MeshBuilder.CreateBox('low-wall', { width: length, height: LOW_WALL_HEIGHT, depth: LOW_WALL_DEPTH, wrap: true }, scene);
-  body.position.y = LOW_WALL_HEIGHT / 2;
-  const cap = MeshBuilder.CreateBox('low-wall-cap', { width: length + 0.2, height: 0.14, depth: LOW_WALL_DEPTH + 0.18 }, scene);
-  cap.position.y = LOW_WALL_HEIGHT + 0.07;
-  body.material = stoneMaterial(scene, Math.max(1, Math.round(length / 2)));
-  cap.material = plainMaterial(scene, 'low-wall-cap', new Color3(0.62, 0.6, 0.55));
-  return Mesh.MergeMeshes([body, cap], true, true, undefined, false, true)!;
-}
-
-/** مادة حجر مكررة repeat مرات أفقيًا، مشتركة لكل تكرار / A stone material repeated horizontally, shared per repeat count */
-function stoneMaterial(scene: Scene, repeat: number): StandardMaterial {
-  const name = `low-wall-stone-${repeat}`;
-  const existing = scene.getMaterialByName(name) as StandardMaterial | null;
-  if (existing) return existing;
-  const m = new StandardMaterial(name, scene);
-  const t = new Texture(`${import.meta.env.BASE_URL}models/village/textures/T_UnevenBrick_BaseColor.jpg`, scene, false, false);
-  t.uScale = repeat;
-  t.vScale = 0.5;
-  m.diffuseTexture = t;
-  m.specularColor = new Color3(0.04, 0.04, 0.04);
-  return m;
-}
-
-/** مادة ماء مشتركة للبحيرات والجداول / A shared water material for lakes and streams */
-export function waterMaterial(scene: Scene): StandardMaterial {
-  const existing = scene.getMaterialByName('built-water') as StandardMaterial | null;
-  if (existing) return existing;
-  const m = new StandardMaterial('built-water', scene);
-  m.diffuseColor = new Color3(0.18, 0.42, 0.55);
-  m.specularColor = new Color3(0.6, 0.7, 0.75);
-  m.specularPower = 64;
-  m.alpha = 0.88;
   return m;
 }
 
@@ -192,10 +118,10 @@ export class BuildingModels {
   ) {}
 
   /**
-   * مطابقة المجسمات مع الحالة وتحديث تقدم الإنشاء والترقية؛ eraOf عصر كل مبنى من مستواه
-   * Match models to state and update construction and upgrade progress; eraOf gives each building's era from its level
+   * مطابقة المجسمات مع الحالة وتحديث تقدم الإنشاء والترقية؛ eraOf عصر كل مبنى من مستواه، وisActive هل فيه سكان أو عمل
+   * Match models to state and update construction and upgrade progress; eraOf gives each building's era from its level, isActive whether anyone lives or works in it
    */
-  sync(state: GameState, now: number, eraOf: (placed: PlacedBuilding) => Era): void {
+  sync(state: GameState, now: number, eraOf: (placed: PlacedBuilding) => Era, isActive: (placed: PlacedBuilding) => boolean): void {
     const alive = new Set<string>();
     for (const placed of state.buildings) {
       const def = this.defs.get(placed.buildingId);
@@ -211,12 +137,11 @@ export class BuildingModels {
       }
       if (!model) model = this.create(placed, def, state, era);
       // النقل يحرك المجسم إلى مربعه الجديد / A move shifts the model to its new tile
-      const c = tileCenter(this.world, placed.x, placed.z);
-      model.root.position.set(c.x, Math.max(0, sampleHeight(this.world, c.x, c.z)), c.z);
-      model.scaffold?.position.copyFrom(model.root.position);
+      this.place(model, placed);
       if (!model.meshes.length) continue;
       // الترقية: المبنى ظاهر كاملًا وحوله سقالة حتى تكتمل / An upgrade: the whole building shown inside a scaffold until it completes
       if (model.done) {
+        this.light(model, isActive(placed));
         const upgrading = isUpgrading(placed, now);
         if (upgrading && !model.scaffold) model.scaffold = this.buildScaffold(model.root, ...this.bounds(model));
         else if (!upgrading && model.scaffold) {
@@ -231,6 +156,52 @@ export class BuildingModels {
     for (const [uid, model] of this.models) if (!alive.has(uid)) this.remove(uid, model);
   }
 
+  /** موضع المبنى في مربعه بوقفته، ويُجمَّد ما دام ثابتًا / The building's place in its tile with its stance, frozen while it stays put */
+  private place(model: Model, placed: PlacedBuilding): void {
+    const { root, stance } = model;
+    const s = this.world.settings.tileSize;
+    const c = tileCenter(this.world, placed.x, placed.z);
+    const at = new Vector3(c.x + stance.dx * s, Math.max(0, sampleHeight(this.world, c.x, c.z)), c.z + stance.dz * s);
+    if (!at.equalsWithEpsilon(root.position)) {
+      root.position.copyFrom(at);
+      model.scaffold?.position.copyFrom(at);
+      this.freeze(model, false);
+    } else if (model.done && !model.frozen) this.freeze(model, true);
+  }
+
+  /** المبنى النشط وحده تضيء نوافذه / Only an active building's windows glow */
+  private light(model: Model, lit: boolean): void {
+    if (model.lit === lit) return;
+    model.lit = lit;
+    for (const m of model.meshes) if (m.name.startsWith(PANES)) m.material = paneMaterial(this.scene, lit);
+  }
+
+  private freeze(model: Model, frozen: boolean): void {
+    model.frozen = frozen;
+    if (frozen) for (const node of [model.root, ...model.root.getDescendants(false)]) (node as TransformNode).computeWorldMatrix?.(true);
+    for (const m of model.meshes) {
+      if (frozen) m.freezeWorldMatrix();
+      else m.unfreezeWorldMatrix();
+    }
+  }
+
+  /** أمام أبواب المباني النشطة، حيث يسقط ضوء فوانيسها / Before the active buildings' doors, where their lanterns' light falls */
+  doorsteps(): Vector3[] {
+    const s = this.world.settings.tileSize;
+    return [...this.models.values()].filter((m) => m.done && m.lit && LANTERNS.test(m.style)).map(({ root }) => root.position.add(new Vector3(Math.sin(root.rotation.y), 0, Math.cos(root.rotation.y)).scale(s * 0.24)));
+  }
+
+  /** فوهات الدخان في المباني المكتملة التي يقبلها lit / Smoke outlets of the finished buildings that lit accepts */
+  hearths(state: GameState, lit: (placed: PlacedBuilding) => boolean): Vector3[] {
+    const metre = this.world.settings.tileSize / TILE_METRES;
+    return state.buildings.flatMap((placed) => {
+      const model = this.models.get(placed.uid);
+      const hearth = model?.done && HEARTHS[model.style];
+      if (!model || !hearth || hash(placed.uid) % hearth.share || !lit(placed)) return [];
+      return [Vector3.TransformCoordinates(Vector3.FromArray(hearth.at).scale(metre), model.root.computeWorldMatrix(true))];
+    });
+  }
+
   private remove(uid: string, model: Model): void {
     for (const m of model.meshes) this.onRemove(m);
     model.scaffold?.dispose();
@@ -240,10 +211,12 @@ export class BuildingModels {
 
   private create(placed: PlacedBuilding, def: BuildingDef, state: GameState, era: Era): Model {
     const root = new TransformNode(`b-${placed.uid}`, this.scene);
-    root.rotation.y = this.facing(placed, state);
-    const model: Model = { root, meshes: [], reveal: new Map(), scaffold: null, done: false, era };
+    const style = styleOf(def);
+    const stance = stanceOf(style, placed.uid, era);
+    root.rotation.y = this.facing(placed, state) + stance.yaw;
+    const model: Model = { root, meshes: [], reveal: new Map(), scaffold: null, done: false, era, style, stance, frozen: false, lit: true };
     this.models.set(placed.uid, model);
-    void spawnParts(this.library, this.scene, root, partsFor(styleOf(def), placed.uid, era), this.world.settings.tileSize).then((meshes) => {
+    void spawnParts(this.library, this.scene, root, partsFor(style, placed.uid, era), this.world.settings.tileSize).then((meshes) => {
       if (root.isDisposed()) return;
       model.meshes = meshes;
       for (const m of meshes) {
@@ -335,17 +308,6 @@ export class BuildingModels {
 
   /** يتجه المبنى نحو أول ضلع من مربعه عليه طريق / The building faces the first side of its tile that holds a road */
   private facing(placed: PlacedBuilding, state: GameState): number {
-    const roads = new Set(state.roads.map((r) => r.edge));
-    const { x, z } = placed;
-    const sides: [string, number][] = [[`h:${x},${z + 1}`, 0], [`v:${x + 1},${z}`, Math.PI / 2], [`h:${x},${z}`, Math.PI], [`v:${x},${z}`, -Math.PI / 2]];
-    const hit = sides.find(([edge]) => roads.has(edge));
-    return hit ? hit[1] : (hash(placed.uid) % 4) * (Math.PI / 2);
+    return roadSide(placed, new Set(state.roads.map((r) => r.edge))) ?? (hash(placed.uid) % 4) * (Math.PI / 2);
   }
-}
-
-/** رقم ثابت من نص / Stable number from text */
-export function hash(text: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
-  return h >>> 0;
 }

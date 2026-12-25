@@ -5,6 +5,7 @@ import { Color3, Color4, MeshBuilder, Scene, Vector3, type LinesMesh } from '@ba
 import { edgeCorners, tileEdges } from '../core/economy';
 import type { World } from '../core/types';
 import { sampleHeight, worldHalfExtents } from '../core/world-gen';
+import type { RoadLayout } from './road-layout';
 
 const SEGMENTS = 4;
 
@@ -19,11 +20,13 @@ export class GridLines {
     private readonly color: Color3,
     private readonly alpha: number,
     private readonly lift: number,
+    /** مواضع زوايا الطرق حين ترسم الخطوط طريقًا / Road corner positions, when the lines draw a road */
+    private readonly layout?: RoadLayout,
   ) {}
 
   /** رسم الحواف المعطاة؛ لا يعيد البناء إن لم تتغير / Draw the given edges; not rebuilt if unchanged */
   showEdges(edges: string[], color: Color3 = this.color): void {
-    const signature = `${color.toHexString()}|${edges.length}|${edges.join(';')}`;
+    const signature = `${color.toHexString()}|${edges.length}|${edges.join(';')}|${JSON.stringify(this.layout?.corners ?? [])}`;
     if (signature === this.signature) return;
     this.signature = signature;
     this.mesh?.dispose();
@@ -32,7 +35,7 @@ export class GridLines {
     const { tileSize } = this.world.settings;
     const { halfX, halfZ } = worldHalfExtents(this.world);
     const lines = edges.map((edge) => {
-      const [[ax, az], [bx, bz]] = edgeCorners(edge);
+      const [{ x: ax, z: az }, { x: bx, z: bz }] = edgeCorners(edge).map(([x, z]) => this.layout?.shown(x, z) ?? { x, z });
       const pts: Vector3[] = [];
       for (let i = 0; i <= SEGMENTS; i++) {
         const t = i / SEGMENTS;

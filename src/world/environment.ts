@@ -5,8 +5,8 @@ import { Color3, DirectionalLight, GlowLayer, HemisphericLight, Mesh, MeshBuilde
 import { SkyMaterial } from '@babylonjs/materials';
 import type { QualityPreset } from '../config/app.config';
 
-/** لون الأفق، يُستخدم للضباب حتى يذوب العالم في السماء / Horizon colour shared by fog and sky */
-export const HORIZON = new Color3(0.72, 0.79, 0.82);
+/** لون الأفق الرملي، يُستخدم للضباب حتى يذوب العالم في السماء / The sandy horizon colour shared by fog and sky */
+export const HORIZON = new Color3(0.87, 0.81, 0.71);
 
 export interface Environment {
   skybox: Mesh;

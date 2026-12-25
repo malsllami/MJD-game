@@ -20,7 +20,7 @@ const r = defs.world.governmentRadius;
 
 describe('تأسيس القرية / founding the village', () => {
   it('كل المباني الابتدائية قائمة ومكتملة داخل الحدود / every starting building stands, complete, inside the borders', () => {
-    expect(start.buildings.map((b) => b.buildingId).sort()).toEqual([...defs.startBuildings].sort());
+    expect(start.buildings.map((b) => b.buildingId).sort()).toEqual([...defs.startBuildings, 'well'].sort());
     const territory = new Set(start.territory);
     for (const b of start.buildings) {
       expect(territory.has(`${b.x},${b.z}`)).toBe(true);
@@ -47,8 +47,9 @@ describe('تأسيس القرية / founding the village', () => {
   it('الطريق الرئيسي يمتد من ساحة المجمع إلى حدود القرية / the main road runs from the compound forecourt to the village edge', () => {
     const edge = edgeBetween({ x: site.x, z: site.z - r }, { x: site.x, z: site.z - r - 1 });
     expect(start.roads.some((road) => road.edge === edge)).toBe(true);
-    const southmost = Math.min(...start.roads.map((road) => Number(road.edge.split(',')[1])));
-    expect(southmost).toBe(site.z - defs.stages[0].territoryRadius);
+    const main = start.roads.filter((road) => road.edge.startsWith(`v:${site.x},`)).map((road) => Number(road.edge.split(',')[1]));
+    // يتابع من البوابة إلى أرض العمل خارج السور / It carries on through the gate to the working land outside
+    for (let z = site.z - r - 1; z >= site.z - defs.stages[0].territoryRadius - 1; z--) expect(main).toContain(z);
   });
 
   it('مجمع الحكم 3 × 3 محجوز ولا تُرسم طرق داخله / the 3 × 3 compound is reserved with no roads inside it', () => {

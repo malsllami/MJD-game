@@ -1,5 +1,5 @@
-// مسؤولية الملف: حيوانات الحظائر — أبقار وأغنام وخنازير وخيول تتجول وترعى حول الحظائر العاملة؛ بصرية فقط بلا أثر اقتصادي
-// File responsibility: barn animals — cows, sheep, pigs and horses wandering and grazing around operating barns; visual only
+// مسؤولية الملف: حيوانات الحظائر — أغنام وأبقار وخيول تتجول وترعى حول الحظائر العاملة؛ بصرية فقط بلا أثر اقتصادي
+// File responsibility: barn animals — sheep, cows and horses wandering and grazing around operating barns; visual only
 
 import { TransformNode, Vector3, type Scene, type ShadowGenerator } from '@babylonjs/core';
 import { styleOf } from '../assets/catalog';
@@ -9,8 +9,8 @@ import type { GameDefinitions, GameState, World } from '../core/types';
 import { sampleHeight, tileCenter } from '../core/world-gen';
 
 /** أنماط المباني التي ترعى حولها الحيوانات، وعددها / Building styles animals graze around, and how many */
-const HERDS: Record<string, number> = { barn: 4, 'house-herder': 2 };
-const KINDS = ['animals/Cow.glb', 'animals/Sheep.glb', 'animals/Pig.glb', 'animals/Horse.glb', 'animals/Sheep.glb'];
+const HERDS: Record<string, number> = { barn: 5, 'house-herder': 2 };
+const KINDS = ['animals/Sheep.glb', 'animals/Cow.glb', 'animals/Sheep.glb', 'animals/Horse.glb', 'animals/Sheep.glb'];
 /** طول الحيوان بالنسبة لضلع المربع / Animal length vs tile side */
 const SIZE = 0.13;
 /** سرعة المشي بالمربعات في الثانية، ومدى التجوال حول الحظيرة / Walking speed in tiles per second, and the roaming radius */

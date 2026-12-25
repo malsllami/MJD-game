@@ -25,7 +25,7 @@ export interface MinimapView {
 
 /** ألوان الخريطة / The map's colours */
 const COLORS = {
-  meadow: '#5e7d45', forest: '#2f4f2a', owned: '#87a35f', fertile: '#b9c96a', water: '#3f86b4',
+  meadow: '#b99a6c', forest: '#5d6b38', owned: '#d9bd8c', fertile: '#94a852', water: '#3b8c98',
   road: '#d9c08a', canal: '#7fd3ea', wall: '#6b4a2b', border: '#e9d39b', centre: '#e9d39b', camera: '#ffffff',
 };
 /** هامش النافذة حول الدولة بالمربعات، وأقل ضلع لها / The window's margin around the nation in tiles, and its smallest side */

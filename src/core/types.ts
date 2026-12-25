@@ -406,6 +406,12 @@ export interface GameState {
   roads: PlacedRoad[];
   /** الأسوار والبوابات على حدود المربعات؛ لا تدخل في اتصال الطرق / Walls and gates on tile edges; never part of road connectivity */
   walls: PlacedRoad[];
+  /** السور على مسافة طريق من القرية؛ غيابه يعني حفظًا أقدم يُنقل سوره مرة واحدة / The wall stands a road's width off the village; absent means an older save whose wall is moved once */
+  wallSpaced?: boolean;
+  /** مربعات أرض المزارع والمناجم التي فُتحت خارج السور؛ غيابها يعني حفظًا أقدم تُفتح له مرة واحدة / Tiles of the farm and mine land opened outside the wall; absent means an older save that gets it once */
+  outskirts?: string[];
+  /** مكامن البداية التي انتقلت من داخل السور إلى خارجه / Starter deposits that moved from inside the wall to outside it */
+  movedDeposits?: string[];
   /** مربعات الدولة بصيغة "x,z" / Nation tiles as "x,z" keys */
   territory: string[];
   /** معرفات المكامن المكتشفة / Discovered deposit ids */

@@ -1,7 +1,8 @@
 // مسؤولية الملف: توجيه البناء — المواقع المقترحة لكل مبنى حسب منطقته، وتنبيه يشرح السبب دون أن يمنع البناء
 // File responsibility: placement guidance — suggested spots per building by its zone, and a note explaining why, without blocking the build
 
-import { connectedRoads, hasRoadAccess, isFertile } from './economy';
+import { connectedRoads, hasRoadAccess, isFertile, tileKey } from './economy';
+import { barredToOutworks, isOutwork } from './outskirts';
 import type { BuildingDef, GameDefinitions, GameState } from './types';
 
 /** بعد المربع عن مبنى الحكم بعدد المربعات (الأقطار تُحسب خطوة) / Tile distance from the government building (diagonals count as one) */
@@ -24,6 +25,7 @@ function tiles(n: number, format: (n: number) => string): string {
  */
 export function zoneTest(defs: GameDefinitions, state: GameState, building: BuildingDef, now: number): ((x: number, z: number) => boolean) | null {
   const { adminZoneRadius, residentialZoneRadius, industrialRoadDistance } = defs.world;
+  const barred = isOutwork(building) ? barredToOutworks(state, defs) : new Set<string>();
   switch (building.zone) {
     case 'residential':
       return residentialZoneRadius > 0 ? (x, z) => distanceToGovernment(state, x, z) <= residentialZoneRadius : null;
@@ -31,7 +33,7 @@ export function zoneTest(defs: GameDefinitions, state: GameState, building: Buil
       return adminZoneRadius > 0 ? (x, z) => distanceToGovernment(state, x, z) <= adminZoneRadius : null;
     case 'agricultural':
       // مع الأرض الخصبة يُقترح الخصب، وإلا الأطراف خارج السكن / With fertile land the fertile tiles are suggested, else the outskirts past the homes
-      if (defs.world.plainFarmPercent < 100) return (x, z) => isFertile(state, x, z);
+      if (defs.world.plainFarmPercent < 100) return (x, z) => isFertile(state, x, z) && !barred.has(tileKey(x, z));
       return residentialZoneRadius > 0 ? (x, z) => distanceToGovernment(state, x, z) > residentialZoneRadius : null;
     case 'industrial': {
       if (industrialRoadDistance <= 0) return null;

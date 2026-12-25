@@ -11,11 +11,14 @@ import { Nature } from './nature';
 import { People } from './people';
 import { GroundPainter } from './ground-material';
 import { TerrainSurface } from './terrain-surface';
+import { adaptResolution } from './adaptive-resolution';
 import { createEnvironment } from './environment';
 import { StrategyCamera } from './strategy-camera';
 import { createTerrainMesh } from './terrain-mesh';
 import { TileHighlight } from './tile-highlight';
 import { createWater } from './water';
+import type { Sight } from './wall-pick';
+import { showPerfMeter } from '../ui/perf-meter';
 
 /** نقطة على الشاشة بإحداثيات CSS / Screen point in CSS pixels */
 export interface ScreenPoint {
@@ -23,6 +26,9 @@ export interface ScreenPoint {
   y: number;
   visible: boolean;
 }
+
+/** ضغطة على العالم: المربع، وموضعها بإحداثيات المربعات، وشعاع نظرها / A tap on the world: its tile, its spot in tile coordinates and its view ray */
+export type TileClick = (tile: Tile, at: { x: number; z: number }, sight: Sight) => void;
 
 /** موضع السحب: المربع تحت المؤشر وأقرب زاوية شبكة إليه / Drag position: the tile under the pointer and the nearest grid corner */
 export interface DragPoint {
@@ -32,6 +38,8 @@ export interface DragPoint {
 
 /** مستقبل أحداث السحب / Receiver of drag events */
 export interface TileDragHandler {
+  /** الزاوية المقصودة من موضع المؤشر بالمربعات؛ الأقرب على الشبكة إن غابت / The corner meant by the pointer's spot in tiles; the nearest on the grid when absent */
+  snap?(at: { x: number; z: number }): { x: number; z: number };
   start(at: DragPoint): void;
   move(at: DragPoint): void;
   end(): void;
@@ -60,7 +68,7 @@ export interface GameScene {
    * يُستدعى عند النقر على مربع (وليس عند السحب)، مع نقطة النقر على الأرض بإحداثيات المربعات (كسرية)
    * Fires on a tile click (not a drag), with the clicked ground point in tile coordinates (fractional)
    */
-  onTileClick(handler: (tile: Tile, at: { x: number; z: number }) => void): void;
+  onTileClick(handler: TileClick): void;
   /**
    * وضع السحب: السحب يرسم مسارًا على المربعات بدل تدوير الكاميرا؛ null يعيد الكاميرا
    * Drag mode: dragging traces tiles instead of rotating the camera; null restores the camera
@@ -79,6 +87,8 @@ export interface GameScene {
 export function createGameScene(canvas: HTMLCanvasElement, world: World, defs: GameDefinitions, preset: QualityPreset): GameScene {
   const engine = new Engine(canvas, true, { stencil: true, preserveDrawingBuffer: false }, false);
   engine.setHardwareScalingLevel(1 / Math.min(window.devicePixelRatio || 1, preset.maxDevicePixelRatio));
+  const governor = adaptResolution(engine);
+  if (new URLSearchParams(location.search).has('perf')) showPerfMeter(engine, () => governor.reduction);
   const scene = new Scene(engine);
 
   const { halfX, halfZ } = worldHalfExtents(world);
@@ -88,7 +98,9 @@ export function createGameScene(canvas: HTMLCanvasElement, world: World, defs: G
   const textured = world.settings.worldMode === 'flat';
   const terrain = createTerrainMesh(scene, world, defs.terrain, textured);
   const ground = textured ? new GroundPainter(scene, terrain, world, preset.groundResolution) : null;
-  const water = createWater(scene, span, preset.waterReflections, [terrain, env.skybox]);
+  // البحر في العالم المستوي خلف الغابة لا يُرى، فلا حاجة لانعكاس يعيد رسم الأرض مرتين كل إطار
+  // On the flat world the sea is hidden past the forest, so it needs no reflections redrawing the ground twice a frame
+  const water = createWater(scene, span, preset.waterReflections && !textured, [terrain, env.skybox]);
   const dayNight = new DayNight(scene, env, defs.world.dayLengthMinutes, span, water);
   const surface = new TerrainSurface(terrain, world);
   const library = new ModelLibrary(scene);
@@ -110,16 +122,16 @@ export function createGameScene(canvas: HTMLCanvasElement, world: World, defs: G
   // Each pickable model carries its tile, so clicking a building selects its tile, not the ground behind
   const tileOfMesh = new Map<AbstractMesh, Tile>();
   const camera = new StrategyCamera(scene, canvas, { halfX, halfZ }, { x: 0, z: 0 }, world.settings.tileSize);
-  // تفاصيل الطبيعة تتبع الكاميرا / Nature detail follows the camera
+  // الطبيعة تُرسم حسب ما تراه الكاميرا / Nature is drawn by what the camera sees
   scene.onBeforeRenderObservable.add(() => {
     const { target, radius } = camera.camera;
-    nature.updateDetail(target.x, target.z, radius);
+    nature.updateView(camera.camera);
     dayNight.setFocus(target.x, target.z, radius);
   });
   const highlighter = new TileHighlight(scene, world);
 
   /** المربع تحت المؤشر؛ النقر على مبنى يحدد مربعه / Tile under the pointer; clicking a building selects its tile */
-  const pickTile = (): { tile: Tile; at: { x: number; z: number } } | null => {
+  const pickTile = (): { tile: Tile; at: { x: number; z: number }; sight: Sight } | null => {
     const pick = scene.pick(scene.pointerX, scene.pointerY, (m) => m === terrain || tileOfMesh.has(m));
     if (!pick?.hit || !pick.pickedMesh) return null;
     const tile = tileOfMesh.get(pick.pickedMesh) || (pick.pickedPoint ? tileAtPoint(world, pick.pickedPoint.x, pick.pickedPoint.z) : null);
@@ -127,7 +139,8 @@ export function createGameScene(canvas: HTMLCanvasElement, world: World, defs: G
     const { tileSize } = world.settings;
     const p = pick.pickedPoint;
     const at = p ? { x: (p.x + halfX) / tileSize, z: (p.z + halfZ) / tileSize } : { x: tile.x + 0.5, z: tile.z + 0.5 };
-    return { tile, at };
+    const { origin, direction } = scene.createPickingRay(scene.pointerX, scene.pointerY, Matrix.Identity(), camera.camera);
+    return { tile, at, sight: { origin, direction, distance: pick.distance } };
   };
 
   /** المربع وأقرب زاوية شبكة تحت المؤشر / Tile and nearest grid corner under the pointer */
@@ -137,16 +150,15 @@ export function createGameScene(canvas: HTMLCanvasElement, world: World, defs: G
     const tile = tileAtPoint(world, pick.pickedPoint.x, pick.pickedPoint.z);
     if (!tile) return null;
     const { tileSize, tilesX, tilesZ } = world.settings;
-    const corner = {
-      x: Math.min(tilesX, Math.max(0, Math.round((pick.pickedPoint.x + halfX) / tileSize))),
-      z: Math.min(tilesZ, Math.max(0, Math.round((pick.pickedPoint.z + halfZ) / tileSize))),
-    };
+    const at = { x: (pick.pickedPoint.x + halfX) / tileSize, z: (pick.pickedPoint.z + halfZ) / tileSize };
+    const near = drag?.snap?.(at) ?? { x: Math.round(at.x), z: Math.round(at.z) };
+    const corner = { x: Math.min(tilesX, Math.max(0, near.x)), z: Math.min(tilesZ, Math.max(0, near.z)) };
     return { tile, corner };
   };
 
   // تمييز النقر عن السحب: النقر فقط يحدد المربع، والسحب يرسم في وضع السحب
   // Tell clicks from drags: a click selects; in drag mode a drag traces the grid
-  const clickHandlers: ((tile: Tile, at: { x: number; z: number }) => void)[] = [];
+  const clickHandlers: TileClick[] = [];
   let drag: TileDragHandler | null = null;
   let dragging = false;
   let lastDragKey = '';
@@ -177,7 +189,7 @@ export function createGameScene(canvas: HTMLCanvasElement, world: World, defs: G
       }
       if (moved > APP_CONFIG.selection.clickTolerancePx) return;
       const hit = pickTile();
-      if (hit) for (const h of clickHandlers) h(hit.tile, hit.at);
+      if (hit) for (const h of clickHandlers) h(hit.tile, hit.at, hit.sight);
     }
   });
 

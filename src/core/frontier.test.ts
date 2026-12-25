@@ -19,30 +19,31 @@ const R = defs.stages[0].territoryRadius;
 const outside = tileAt(site.x, site.z + R + 1);
 
 describe('الغابة المحيطة / the surrounding forest', () => {
-  it('القرية الأولى 9 × 9 وكل منشآتها داخلها / the first village is 9 × 9 with all its facilities inside', () => {
+  it('القرية الأولى 9 × 9 وأمامها أرض عملها، وكل منشآتها فيهما / the first village is 9 × 9 with its working land in front, holding all its facilities', () => {
     expect(isForestMode(defs)).toBe(true);
-    expect(start.territory).toHaveLength((2 * R + 1) ** 2);
+    expect(start.territory).toHaveLength((2 * R + 1) ** 2 + start.outskirts!.length);
+    expect(start.outskirts!.length % 9).toBe(0);
     const owned = new Set(start.territory);
     for (const b of start.buildings) expect(owned.has(tileKey(b.x, b.z)), b.buildingId).toBe(true);
   });
 
-  it('سور القرية الأولى على حدودها كلها وبوابة واحدة عند الطريق الرئيسي / the first wall runs the whole border with one gate at the main road', () => {
+  it('سور القرية الأولى يحيط بها على بُعد مربع وبوابة واحدة قبالة الطريق الرئيسي / the first wall surrounds the village a tile away with one gate facing the main road', () => {
     const model = (id: string) => defs.buildings.find((b) => b.id === id)!.model;
     const gates = start.walls.filter((w) => model(w.buildingId) === 'gate');
     expect(gates).toHaveLength(2);
-    expect(start.walls).toHaveLength(4 * (2 * R + 1));
+    expect(start.walls.filter((w) => ['wall', 'gate'].includes(model(w.buildingId)))).toHaveLength(4 * (2 * R + 3));
     expect(start.walls.every((w) => w.completesAt === T0)).toBe(true);
     // ضلعا البوابة متجاوران على خط الحدود الجنوبي / The two gate edges sit side by side on the southern border line
     expect(new Set(gates.map((g) => g.edge.split(',')[1])).size).toBe(1);
   });
 
   it('السور يُختار بالضغط عليه، ويُزال خطه كاملًا، ويتحول إلى بوابة / the wall is picked by tapping, its whole line removed, and turned into a gate', () => {
-    const north = site.z + R + 1;
+    const north = site.z + R + 2;
     const piece = wallNear(start, defs, { x: site.x + 2.5, z: north + 0.05 }, 0.14)!;
     expect(piece.edge).toBe(`h:${site.x + 2},${north}`);
     expect(wallNear(start, defs, { x: site.x + 2.5, z: north - 0.5 }, 0.14)).toBeUndefined();
     const line = wallLine(start, piece.edge);
-    expect(line).toHaveLength(2 * R + 1);
+    expect(line).toHaveLength(2 * R + 3);
     expect(demolishRoads(start, defs, line).state.walls).toHaveLength(start.walls.length - line.length);
     const gate = defs.buildings.find((b) => b.model === 'gate')!;
     expect(swapWall(start, defs, piece.edge, gate).walls.find((w) => w.edge === piece.edge)!.buildingId).toBe(gate.id);
@@ -103,7 +104,7 @@ describe('الغابة المحيطة / the surrounding forest', () => {
     expect(done.clearedByPool).toEqual({ early: 1 });
   });
 
-  it('بئر داخل القرية وحوله أرض خصبة تقوم عليها المزرعة الابتدائية / a well in the village with fertile land around it holding the starting farm', () => {
+  it('بئر داخل القرية، والمزرعة الابتدائية على أرض خصبة خارجها / a well in the village, and the starting farm on fertile land outside it', () => {
     const owned = new Set(start.territory);
     expect(world.springs.some((k) => owned.has(k))).toBe(true);
     expect(start.springs).toEqual(world.springs.filter((k) => owned.has(k)));
@@ -120,7 +121,7 @@ describe('الغابة المحيطة / the surrounding forest', () => {
     expect(kept).toBeDefined();
     // ترقية الحكم أثناء القطع لا تغير ما سيُكشف / Upgrading the government meanwhile changes nothing
     const done = advance({ ...cut, governmentLevel: 7 }, defs, world, T0 + defs.world.clearingSeconds * 1000);
-    expect((done.foundDeposits ?? []).filter((d) => d.id !== 'found-fertile_land-start')).toEqual(kept ? [kept] : []);
+    expect((done.foundDeposits ?? []).filter((d) => !d.id.startsWith('outskirts-'))).toEqual(kept ? [kept] : []);
     expect(done.clearedByPool).toEqual({ early: 1 });
   });
 

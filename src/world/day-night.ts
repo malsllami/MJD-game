@@ -7,14 +7,14 @@ import { applyWaterNight } from './water';
 
 const NIGHT_SKY = new Color3(0.07, 0.1, 0.17);
 const DUSK_SKY = new Color3(0.86, 0.56, 0.4);
-const NOON_SUN = new Color3(1, 0.96, 0.88);
+const NOON_SUN = new Color3(1, 0.93, 0.8);
 const LOW_SUN = new Color3(1, 0.6, 0.32);
-const DAY_AMBIENT = new Color3(0.86, 0.9, 1);
+const DAY_AMBIENT = new Color3(0.92, 0.92, 0.96);
 /** ضوء القمر: أزرق خافت يكشف شكل الأرض ليلًا / Moonlight: a faint blue that keeps the land readable at night */
 const NIGHT_AMBIENT = new Color3(0.5, 0.6, 0.86);
 const DUSK_AMBIENT = new Color3(1, 0.72, 0.52);
 /** لون الضوء المرتد من الأرض نهارًا وليلًا / Ground-bounce light by day and by night */
-const DAY_GROUND = new Color3(0.4, 0.38, 0.33);
+const DAY_GROUND = new Color3(0.5, 0.42, 0.32);
 const NIGHT_GROUND = new Color3(0.1, 0.12, 0.2);
 
 const smoothstep = (a: number, b: number, x: number): number => {
@@ -162,6 +162,10 @@ export class DayNight {
 
     // الإنارة تعمل تلقائيًا مع حلول الظلام وتنطفئ مع الشروق / Lights switch on with dusk and off at sunrise
     this.lights.apply(night);
-    if (glow) glow.intensity = 0.9 * night;
+    if (glow) {
+      glow.intensity = 0.9 * night;
+      // نهارًا لا تُرسم طبقة التوهج أصلًا / By day the glow layer is not drawn at all
+      glow.isEnabled = night > 0.01;
+    }
   }
 }

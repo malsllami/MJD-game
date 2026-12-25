@@ -2,35 +2,41 @@
 // File responsibility: nature — trees, rocks, grass and flowers scattered by terrain, and a dense forest around the first village,
 // cleared from built and cleared tiles
 //
-// لكل نوع مجسمان فقط بنسخ خفيفة (thin instances): مفصّل يحمل ما في القطع القريبة من الكاميرا، وخفيف يحمل الباقي في نفس
-// المواضع؛ والنباتات الصغيرة تظهر قرب الكاميرا فقط. يُعاد توزيع النسخ فقط عند انتقال الكاميرا إلى قطعة أخرى.
-// Each kind has just two thin-instanced meshes: a detailed one holding what lies in chunks near the camera, and a light one
-// holding the rest at the same spots; small plants show only near the camera. Instances are redistributed only when the
-// camera moves into another chunk.
+// لكل نوع مجسمان بنسخ خفيفة (thin instances): مفصّل للقريب من الكاميرا وخفيف للبعيد، ولا يُرسم إلا ما يقع داخل الشاشة.
+// تُعاد تعبئة النسخ في ذاكرتها نفسها حين تتغير الخلايا الظاهرة فقط.
+// Each kind has two thin-instanced meshes: a detailed one near the camera and a light one far away, and only what falls on screen is drawn.
+// Instances are refilled into the same buffers only when the visible cells change.
 
-import { Matrix, Quaternion, Vector3, type Mesh, type ShadowGenerator } from '@babylonjs/core';
+import { Frustum, Matrix, Quaternion, Vector3, type ArcRotateCamera, type Mesh, type ShadowGenerator } from '@babylonjs/core';
 import type { ModelLibrary } from '../assets/model-library';
+import { OASIS_NATURE, SHAPES } from '../assets/oasis-kit';
+import { TILE_METRES } from '../assets/village-kit';
 import { NATURE_BY_TERRAIN, OUTCROP_NATURE, type NatureKind } from '../assets/catalog';
+import { scatter } from '../assets/oasis-shapes';
 import { createNoise } from '../core/noise';
 import { tileKey } from '../core/economy';
 import type { World } from '../core/types';
+import { shapeMesh } from './oasis-mesh';
+import { CellGrid, DETAILED, LIGHT, packCells, type Spot } from './plant-cells';
 import { edgeDistance, FLAT_EDGE_FOREST, sampleHeight, tileCenter } from '../core/world-gen';
 
-/** ضلع القطعة بعدد المربعات / Chunk side in tiles */
-const CHUNK = 16;
-/** القطع ضمن هذا البعد (بالقطع) من مركز النظر تُرسم بالتفصيل / Chunks within this distance (in chunks) of the look-at point are detailed */
-const NEAR_CHUNKS = 1.6;
-/** فوق نصف قطر الكاميرا هذا (بالمربعات) تُرسم كل القطع خفيفة / Above this camera radius (in tiles) every chunk is light */
-const DETAIL_RADIUS_TILES = 40;
+/** ضلع الخلية، وبعد الكاميرا الذي تُرسم ضمنه مفصّلة، بالمربعات / A cell's side, and the camera distance within which it is detailed, in tiles */
+const CELL_TILES = 4;
+const DETAIL_TILES = 12;
 /** نسبة الأشجار المتفرقة في مروج العالم المستوي (خارج الغابات)؛ قليلة حتى لا يتكرر الشكل نفسه في كل مكان / Share of stray trees on flat-world meadows (outside forests); few so the same shape is not repeated everywhere */
 const STRAY_TREES = 0.14;
-
-interface Placement {
-  key: string;
-  cx: number;
-  cz: number;
-  matrix: Matrix;
-}
+/** مدى أثر الماء على الخضرة بالمربعات، وكثافة النخيل في البقع القريبة منه وبينها / How far water feeds greenery in tiles, and palm density in the groves near it and between them */
+const WATER_REACH = 4;
+const GROVE = 1.5;
+const BETWEEN_GROVES = 0.08;
+/** كثافة الغابة: من الفرجات إلى قلب المجموعات، ومتوسطها ثابت فلا يزيد العدد / Forest density: from openings to the heart of a clump; the average holds, so the count does not grow */
+const FOREST_OPENING = 0.15;
+const FOREST_CLUMP = 4;
+/** أصغر نخلة وأطولها، وأغلبها بينهما / The smallest and the tallest palm; most fall between */
+const PALM_SMALL = 0.55;
+const PALM_RANGE = 0.85;
+/** أوزان تخلط أرقام النبتة / Weights mixing a plant's numbers */
+const PRIMES = [0.7331, 1.9173, 3.3719, 7.1237, 11.519];
 
 /** الغابة المحيطة: تبدأ بعد حدود القرية الأولى inner وتمتد depth مربعًا؛ depth صفر بلا غابة / The surrounding forest: from past the first village's border inner, depth tiles wide; zero depth for none */
 export interface Frontier {
@@ -40,11 +46,18 @@ export interface Frontier {
   gap: number;
 }
 
-/** نوع واحد: مواضعه، ومجسماته المفصّلة والخفيفة / One kind: its spots, and its detailed and light meshes */
+/** نوع واحد: مواضعه وخلاياه، ومجسماته المفصّلة والخفيفة / One kind: its spots and cells, and its detailed and light meshes */
 interface Kind {
-  placements: Placement[];
-  detailed: Mesh[];
-  light: Mesh[];
+  spots: Spot[];
+  cells: Map<number, Float32Array>;
+  detailed: Batch;
+  light: Batch;
+}
+
+/** مجسمات تتشارك مصفوفات النسخ نفسها / Meshes sharing the same instance matrices */
+interface Batch {
+  meshes: Mesh[];
+  data: Float32Array;
 }
 
 export class Nature {
@@ -52,16 +65,17 @@ export class Nature {
   private hidden = new Set<string>();
   private hiddenSignature = '';
   private built = false;
-  private detailKey = '';
-  /** مركز القطع المفصّلة، أو null حين تكون الكاميرا بعيدة / Centre of the detailed chunks, or null when the camera is far */
-  private nearCentre: { x: number; z: number } | null = null;
+  private readonly grid: CellGrid;
 
   constructor(
     private readonly library: ModelLibrary,
     private readonly world: World,
     private readonly density: number,
     private readonly frontier: Frontier = { inner: 0, depth: 0, gap: 0 },
-  ) {}
+  ) {
+    const { tileSize, tilesX, tilesZ } = world.settings;
+    this.grid = new CellGrid((Math.max(tilesX, tilesZ) * tileSize) / 2, CELL_TILES * tileSize, DETAIL_TILES * tileSize);
+  }
 
   /**
    * يوزّع الطبيعة على العالم بشكل ثابت حسب البذرة: الغابات تتجمع في بقع والمروج مفتوحة
@@ -70,8 +84,9 @@ export class Nature {
   async build(shadows: ShadowGenerator | null): Promise<void> {
     const { tileSize, seed } = this.world.settings;
     const forest = createNoise(seed + 101, 3);
-    const jitter = createNoise(seed + 202, 1);
-    const byKind = new Map<NatureKind, Placement[]>();
+    /** رقم ثابت لكل نبتة لا يشبه جيرانه، فلا تصطف في صفوف / A stable number per plant unlike its neighbours', so none line up in rows */
+    const jitter = (...parts: number[]) => scatter(parts.reduce((sum, p, i) => sum + p * PRIMES[i], seed % 9973));
+    const byKind = new Map<NatureKind, Spot[]>();
 
     // مكامن الخشب غابات كثيفة، وأرض العاصمة المسطحة مفتوحة للبناء / Wood deposits are dense forests; the flat capital land stays open
     const forestTiles = new Set(this.world.deposits.filter((d) => d.resourceId === 'wood').flatMap((d) => d.tiles));
@@ -90,6 +105,14 @@ export class Nature {
       return d > inner + gap && d <= inner + gap + depth;
     });
     const ponds = new Set([...this.world.ponds, ...this.world.springs]);
+    const waters = [...ponds].map((k) => k.split(',').map(Number));
+    /** قرب المربع من الماء: 1 بجواره، 0 خارج مداه / How near a tile is to water: 1 beside it, 0 out of reach */
+    const wetness = (x: number, z: number) => {
+      let nearest = Infinity;
+      for (const [wx, wz] of waters) nearest = Math.min(nearest, Math.hypot(wx - x, wz - z));
+      return Math.max(0, 1 - Math.max(0, nearest - 1) / WATER_REACH);
+    };
+    const groves = createNoise(seed + 707, 2);
     for (const tile of this.world.tiles) {
       const key = tileKey(tile.x, tile.z);
       if (ponds.has(key)) continue;
@@ -97,47 +120,64 @@ export class Nature {
       if (!options) continue;
       // الغابات بقع متفرقة تتخللها مروج مفتوحة / Forests are scattered patches between open meadows
       let patch = Math.max(0.1, forest(tile.x * 0.11, tile.z * 0.11) * 2.6 - 0.75);
-      if (forestTiles.has(key) || edgeForest(tile.x, tile.z) || aroundVillage(tile.x, tile.z)) patch = 2.2;
+      const wet = wetness(tile.x, tile.z);
+      const dense = forestTiles.has(key) || edgeForest(tile.x, tile.z) || aroundVillage(tile.x, tile.z);
+      if (dense) patch = FOREST_OPENING + FOREST_CLUMP * Math.max(0, Math.min(1, (groves(tile.x * 0.32 + 50, tile.z * 0.32 + 50) - 0.28) / 0.44));
+      // قرب الماء: بساتين نخيل متجمعة بينها فراغات، وتخف كلما ابتعدت / Near water: clustered palm groves with gaps between, thinning with distance
+      else if (wet > 0) patch = wet * (groves(tile.x * 0.45, tile.z * 0.45) > 0.52 ? GROVE : BETWEEN_GROVES);
       else if (inBasin(tile.x, tile.z)) patch *= 0.25;
       // العالم المستوي كله يابسة، فالأشجار المتفرقة خارج الغابات أخف للحفاظ على الأداء / A flat world is all land, so stray trees are lighter for performance
       else patch *= this.world.settings.worldMode === 'flat' ? STRAY_TREES : 1;
       const c = tileCenter(this.world, tile.x, tile.z);
-      const cx = Math.floor(tile.x / CHUNK);
-      const cz = Math.floor(tile.z / CHUNK);
       options.forEach((kind, k) => {
-        const wanted = kind.perTile * this.density * (kind.tree ? patch : sparse);
+        const wanted = kind.perTile * this.density * (kind.tree ? patch : sparse * (1 + wet * 3));
         let count = Math.floor(wanted);
-        if (jitter(tile.x * 7.1 + k * 13.3, tile.z * 5.7) < wanted - count) count++;
+        if (jitter(tile.x, tile.z, k) < wanted - count) count++;
         for (let i = 0; i < count; i++) {
-          const r = (a: number) => jitter(tile.x * 3.3 + i * 17.7 + k * 9.1 + a, tile.z * 4.1 + i * 11.3 + a * 2);
-          const wx = c.x + (r(1) - 0.5) * tileSize * 0.86;
-          const wz = c.z + (r(2) - 0.5) * tileSize * 0.86;
+          const r = (a: number) => jitter(tile.x, tile.z, k, i, a);
+          // خارج الغابة تتجمع أشجار المربع حول نقطة واحدة / Outside the forest a tile's trees gather round one spot
+          const huddle = kind.tree && !dense;
+          const [gx, gz] = huddle ? [jitter(tile.x, tile.z, 40) - 0.5, jitter(tile.x, tile.z, 41) - 0.5] : [0, 0];
+          const spread = tileSize * (huddle ? 0.42 : 1);
+          const wx = c.x + gx * tileSize * 0.45 + (r(1) - 0.5) * spread;
+          const wz = c.z + gz * tileSize * 0.45 + (r(2) - 0.5) * spread;
           const y = sampleHeight(this.world, wx, wz);
           if (y < 0.15) continue;
-          const scale = 0.75 + r(3) * 0.5;
+          const scale = kind.tree ? PALM_SMALL + ((r(3) + r(5)) / 2) * PALM_RANGE : 0.75 + r(3) * 0.5;
           const matrix = Matrix.Compose(new Vector3(scale, scale, scale), Quaternion.RotationYawPitchRoll(r(4) * Math.PI * 2, 0, 0), new Vector3(wx, y, wz));
           const list = byKind.get(kind) ?? [];
-          list.push({ key, cx, cz, matrix });
+          list.push({ key, x: wx, z: wz, matrix });
           byKind.set(kind, list);
         }
       });
     }
 
     // كل الأنواع تُحمَّل معًا بالتوازي / All kinds load in parallel
-    await Promise.all([...byKind].map(async ([kind, placements]) => {
+    await Promise.all([...byKind].map(async ([kind, spots]) => {
       const footprint = tileSize * kind.size;
-      const detailed = await this.bake(kind.path, footprint);
-      const light = kind.light ? await this.bake(kind.light, footprint) : [];
-      // الظلال من النماذج المفصّلة القريبة فقط / Shadows come from the detailed near models only
-      if (shadows) for (const m of detailed) shadows.addShadowCaster(m);
-      this.kinds.push({ placements, detailed, light });
+      const detailed = this.batch(await this.bake(kind.path, footprint), spots.length);
+      const light = this.batch(kind.light ? await this.bake(kind.light, footprint) : [], spots.length);
+      if (shadows) for (const m of [...detailed.meshes, ...light.meshes]) shadows.addShadowCaster(m);
+      this.kinds.push({ spots, cells: new Map(), detailed, light });
     }));
     this.built = true;
-    this.refill();
+    this.repack();
+  }
+
+  /** ذاكرة نسخ واحدة تسع كل مواضع النوع، تُعاد تعبئتها دون إنشاء جديد / One instance buffer that fits all the kind's spots, refilled without reallocating */
+  private batch(meshes: Mesh[], capacity: number): Batch {
+    const data = new Float32Array(capacity * 16);
+    for (const m of meshes) {
+      m.doNotSyncBoundingInfo = true;
+      m.thinInstanceSetBuffer('matrix', data, 16, false);
+      m.setEnabled(false);
+    }
+    return { meshes, data };
   }
 
   /** تحميل نموذج ودمج تحويله في رؤوسه حتى تكفي مصفوفة النسخة وحدها / Load a model and bake its transform so each instance needs only its matrix */
   private async bake(path: string, footprint: number): Promise<Mesh[]> {
+    if (path.startsWith(SHAPES)) return [this.plant(path)];
     const { root, meshes } = await this.library.spawn(path, { footprint });
     const baked: Mesh[] = [];
     for (const m of meshes as Mesh[]) {
@@ -154,50 +194,57 @@ export class Nature {
     return baked;
   }
 
+  /** نبات الواحة المرسوم بالكود، بمقاسه الحقيقي / An oasis plant drawn in code, at its true size */
+  private plant(path: string): Mesh {
+    const mesh = shapeMesh(this.library.scene, path, OASIS_NATURE[path.slice(path.lastIndexOf(':') + 1)]);
+    mesh.makeGeometryUnique();
+    mesh.scaling.setAll(this.world.settings.tileSize / TILE_METRES);
+    mesh.bakeCurrentTransformIntoVertices();
+    mesh.isPickable = false;
+    mesh.alwaysSelectAsActiveMesh = true;
+    return mesh;
+  }
+
   /** إخفاء الطبيعة من المربعات المبنية؛ يُعاد التوزيع عند التغير فقط / Clear nature from built tiles; redistributed only on change */
   hide(keys: Set<string>): void {
     const signature = [...keys].sort().join(';');
     if (signature === this.hiddenSignature) return;
     this.hiddenSignature = signature;
     this.hidden = keys;
+    this.repack();
+  }
+
+  /** إعادة توزيع المواضع على الخلايا بعد تغيّر المربعات المبنية / Redistribute the spots into cells after the built tiles change */
+  private repack(): void {
+    if (!this.built) return;
+    for (const kind of this.kinds) kind.cells = packCells(this.grid, kind.spots, this.hidden);
     this.refill();
   }
 
-  /** توزيع النسخ بين المجسم المفصّل (القريب) والخفيف (البعيد) / Distribute instances between the detailed (near) and light (far) meshes */
+  /** تعبئة النسخ من الخلايا الظاهرة / Fill the instances from the visible cells */
   private refill(): void {
-    if (!this.built) return;
-    const centre = this.nearCentre;
-    const isNear = (p: Placement) => !!centre && Math.hypot(p.cx + 0.5 - centre.x, p.cz + 0.5 - centre.z) <= NEAR_CHUNKS;
-    const fill = (meshes: Mesh[], list: Placement[]) => {
-      const buffer = new Float32Array(list.length * 16);
-      list.forEach((p, i) => p.matrix.copyToArray(buffer, i * 16));
-      for (const m of meshes) {
-        m.thinInstanceSetBuffer('matrix', buffer, 16, false);
-        m.setEnabled(list.length > 0);
+    const { states } = this.grid;
+    for (const { cells, detailed, light } of this.kinds) {
+      for (const [batch, wanted] of [[detailed, DETAILED], [light, LIGHT]] as const) {
+        if (!batch.meshes.length) continue;
+        let length = 0;
+        for (const [i, data] of cells) {
+          if (states[i] !== wanted) continue;
+          batch.data.set(data, length);
+          length += data.length;
+        }
+        for (const m of batch.meshes) {
+          m.setEnabled(length > 0);
+          if (!length) continue;
+          m.thinInstanceCount = length / 16;
+          m.thinInstanceBufferUpdated('matrix');
+        }
       }
-    };
-    for (const kind of this.kinds) {
-      const shown = kind.placements.filter((p) => !this.hidden.has(p.key));
-      fill(kind.detailed, shown.filter(isNear));
-      fill(kind.light, shown.filter((p) => !isNear(p)));
     }
   }
 
-  /**
-   * التفصيل حسب الكاميرا: القطع القريبة مفصّلة والبعيدة خفيفة؛ يُستدعى مع كل حركة للكاميرا
-   * Detail by camera: near chunks detailed, far ones light; called as the camera moves
-   */
-  updateDetail(targetX: number, targetZ: number, cameraRadius: number): void {
-    if (!this.built) return;
-    const { tileSize, tilesX, tilesZ } = this.world.settings;
-    const tx = (targetX / tileSize + tilesX / 2) / CHUNK;
-    const tz = (targetZ / tileSize + tilesZ / 2) / CHUNK;
-    const zoomedOut = cameraRadius / tileSize > DETAIL_RADIUS_TILES;
-    // يُعاد التوزيع عند تغيّر القطعة التي تنظر إليها الكاميرا فقط / Redistribute only when the chunk under the camera changes
-    const key = zoomedOut ? 'far' : `${Math.floor(tx)},${Math.floor(tz)}`;
-    if (key === this.detailKey) return;
-    this.detailKey = key;
-    this.nearCentre = zoomedOut ? null : { x: Math.floor(tx) + 0.5, z: Math.floor(tz) + 0.5 };
-    this.refill();
+  /** ما تراه الكاميرا الآن؛ يُستدعى كل إطار ولا يعمل شيئًا إن لم تتغير الخلايا / What the camera sees now; called every frame and idle unless the cells change */
+  updateView(camera: ArcRotateCamera): void {
+    if (this.built && this.grid.update(Frustum.GetPlanes(camera.getTransformationMatrix()), camera.globalPosition)) this.refill();
   }
 }

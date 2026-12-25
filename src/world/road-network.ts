@@ -1,13 +1,14 @@
-// مسؤولية الملف: شبكة الطرق على حدود المربعات — شريط متصل بين زوايا الشبكة بتقاطعات وحواف وخط منقط، وإنارة الطرقات ليلًا:
-// مصابيح على الطرق المعبدة ومشاعل على الطرق الترابية (التي ترسمها خامة الأرض)
-// File responsibility: the road network on tile edges — a continuous ribbon between grid corners with junctions, kerbs and a
-// dashed centre line, and street lighting at night: lamps on paved roads, torches on dirt roads (painted by the ground texture)
+// مسؤولية الملف: شبكة الطرق على حدود المربعات — شريط متصل بين زوايا الشبكة بتقاطعات وحواف (إلا ما ترسمه خامة الأرض)، وإنارة الطرقات
+// ليلًا: فوانيس على الشوارع المرصوفة ومشاعل يضعها اللاعب
+// File responsibility: the road network on tile edges — a continuous ribbon between grid corners with junctions and kerbs (unless the ground
+// texture paints it), and street lighting at night: lanterns on paved streets and torches the player places
 
 import { Color3, GlowLayer, Mesh, MeshBuilder, Scene, StandardMaterial, VertexData } from '@babylonjs/core';
 import { edgeCorners, tileKey } from '../core/economy';
 import type { BuildingDef, GameState, World } from '../core/types';
 import { sampleHeight, worldHalfExtents } from '../core/world-gen';
 import type { NightLights } from './day-night';
+import type { RoadLayout } from './road-layout';
 
 /** عرض الطريق وحوافه كنسبة من ضلع المربع / Road and kerb widths as fractions of a tile side */
 const ROAD_WIDTH = 0.22;
@@ -16,15 +17,16 @@ const LIFT = 0.08;
 const SEGMENTS = 4;
 
 /** شكل كل نمط طريق / Look of each road style */
-const STYLES: Record<string, { surface: Color3; dashed: boolean }> = {
-  road: { surface: new Color3(0.46, 0.43, 0.38), dashed: false },
-  'paved-road': { surface: new Color3(0.2, 0.21, 0.23), dashed: true },
-};
+const STYLES: Record<string, Color3> = { road: new Color3(0.46, 0.43, 0.38), 'paved-road': new Color3(0.62, 0.55, 0.45) };
+/** الطراز الذي تصطف على جانبه الفوانيس / The style lined with lanterns */
+const LIT_STYLE = 'paved-road';
 const KERB = new Color3(0.8, 0.78, 0.74);
-const DASH = new Color3(0.95, 0.88, 0.55);
 const LAMP_LIGHT = new Color3(1, 0.82, 0.45);
 const TORCH_LIGHT = new Color3(1, 0.5, 0.12);
 const TORCH_POST = new Color3(0.36, 0.24, 0.14);
+
+/** بعد فانوس الطريق المحيطي عن وسطه نحو السور بالمربعات / A ring road lantern's distance from the road's middle toward the wall, in tiles */
+const BY_WALL = 0.17;
 
 /** هندسة تُجمع ثم تتحول إلى مجسم واحد / Geometry gathered then turned into one mesh */
 class Builder {
@@ -86,10 +88,11 @@ export class RoadNetwork {
     private readonly world: World,
     private readonly defs: Map<string, BuildingDef>,
     lights: NightLights,
+    private readonly layout: RoadLayout,
     /** أنماط تُرسم على خامة الأرض بدل مجسم (الطريق الترابي في العالم المستوي) / Styles painted on the ground texture instead of a mesh */
     private readonly painted: Set<string> = new Set(),
   ) {
-    this.postMat = this.material('lamp-post', new Color3(0.25, 0.26, 0.28));
+    this.postMat = this.material('lamp-post', TORCH_POST);
     this.lampMat = this.material('lamp-head', new Color3(0.9, 0.88, 0.8));
     // أعمدة الإنارة تضيء تلقائيًا مع حلول الظلام / Street lamps switch on automatically at dusk
     lights.add(this.lampMat, LAMP_LIGHT);
@@ -115,7 +118,7 @@ export class RoadNetwork {
     const all = this.edgesByStyle(state);
     const styles = new Map([...all].filter(([style]) => !this.painted.has(style)));
     const torchCorners = (state.torches ?? []).filter((t) => t.completesAt <= now).map((t) => t.corner).sort();
-    const signature = [...all].map(([s, set]) => `${s}:${[...set].sort().join(';')}`).join('|') + `|t:${torchCorners.join(';')}`;
+    const signature = [...all].map(([s, set]) => `${s}:${[...set].sort().join(';')}`).join('|') + `|t:${torchCorners.join(';')}|${JSON.stringify(this.layout.corners)}`;
     if (signature === this.signature) return;
     this.signature = signature;
     for (const m of this.meshes) m.dispose();
@@ -126,43 +129,48 @@ export class RoadNetwork {
     const w = ROAD_WIDTH * s;
     const k = KERB_WIDTH * s;
     const at = (x: number, z: number): [number, number] => [x * s - halfX, z * s - halfZ];
+    const shown = (x: number, z: number) => {
+      const p = this.layout.shown(x, z);
+      return at(p.x, p.z);
+    };
     const kerbs = new Builder(this.world, LIFT * 1.3);
-    const dashes = new Builder(this.world, LIFT * 1.6);
-    const lamps: [number, number][] = [];
+    const lamps = [...(all.get(LIT_STYLE) ?? [])].map((edge): [number, number] => {
+      const corners = edgeCorners(edge);
+      const [[ax, az], [bx, bz]] = corners.map(([x, z]) => shown(x, z));
+      const aside = w / 2 + s * 0.05;
+      // فانوس الطريق المحيطي عند قدم السور، خارج مسار العربات مهما اتسع الطريق / The ring road's lantern stands at the wall's foot, off the carts' way however wide the road gets
+      const across = edge.startsWith('h') ? 'z' : 'x';
+      const [first, second] = corners.map(([x, z]) => this.layout.shown(x, z)[across] - (across === 'z' ? z : x));
+      const side = first > 0 && second > 0 ? BY_WALL * s : first < 0 && second < 0 ? -BY_WALL * s : aside;
+      return [(ax + bx) / 2 + (across === 'x' ? side : 0), (az + bz) / 2 + (across === 'z' ? side : 0)];
+    });
     const joints = new Set<string>();
 
     for (const [style, edges] of styles) {
       const surface = new Builder(this.world, LIFT);
       for (const edge of edges) {
-        const [[ax, az], [bx, bz]] = edgeCorners(edge).map(([x, z]) => at(x, z));
+        const [[ax, az], [bx, bz]] = edgeCorners(edge).map(([x, z]) => shown(x, z));
         surface.strip(ax, az, bx, bz, w);
-        // الحواف والشرطة تقصر عند الأطراف حتى لا تقطع التقاطع / Kerbs and dash stop short of the ends so junctions stay clear
+        // الحواف تقصر عند الأطراف حتى لا تقطع التقاطع / Kerbs stop short of the ends so junctions stay clear
         const dx = Math.sign(bx - ax) * (w / 2);
         const dz = Math.sign(bz - az) * (w / 2);
         kerbs.strip(ax + dx, az + dz, bx - dx, bz - dz, k, (w - k) / 2);
         kerbs.strip(ax + dx, az + dz, bx - dx, bz - dz, k, -(w - k) / 2);
-        if (STYLES[style].dashed) {
-          const mx = (ax + bx) / 2;
-          const mz = (az + bz) / 2;
-          dashes.strip(mx - (bx - ax) * 0.18, mz - (bz - az) * 0.18, mx + (bx - ax) * 0.18, mz + (bz - az) * 0.18, s * 0.022);
-        }
-        lamps.push([(ax + bx) / 2 + (bz !== az ? w / 2 + s * 0.04 : 0), (az + bz) / 2 + (bx !== ax ? w / 2 + s * 0.04 : 0)]);
+
         for (const [x, z] of edgeCorners(edge)) {
           const key = tileKey(x, z);
           if (joints.has(key)) continue;
           joints.add(key);
           // مربع التقاطع عند الزاوية / The junction square at the corner
-          const [cx, cz] = at(x, z);
+          const [cx, cz] = shown(x, z);
           surface.strip(cx - w / 2, cz, cx + w / 2, cz, w);
         }
       }
-      const mesh = surface.build(`roads-${style}`, this.scene, this.material(`road-${style}`, STYLES[style].surface));
+      const mesh = surface.build(`roads-${style}`, this.scene, this.material(`road-${style}`, STYLES[style]));
       if (mesh) this.meshes.push(mesh);
     }
-    for (const [b, name, color] of [[kerbs, 'road-kerbs', KERB], [dashes, 'road-dashes', DASH]] as const) {
-      const mesh = b.build(name, this.scene, this.material(name, color));
-      if (mesh) this.meshes.push(mesh);
-    }
+    const kerb = kerbs.build('road-kerbs', this.scene, this.material('road-kerbs', KERB));
+    if (kerb) this.meshes.push(kerb);
     if (lamps.length) this.meshes.push(...this.buildLamps(lamps, this.postMat, this.lampMat));
     // الشعلات التي يضعها اللاعب في مواضع حرة / The torches the player places at free spots
     const torches = torchCorners.map((k) => {

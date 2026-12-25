@@ -14,7 +14,7 @@ export interface QualityPreset {
   /** كثافة الأشجار والصخور (1 = كاملة) / Tree and rock density (1 = full) */
   natureDensity: number;
   fogDensity: number;
-  /** دقة خريطة مزج الأرض (عشب، تراب، تربة) بالبكسل / Ground blend map resolution (grass, dirt, soil) in pixels */
+  /** دقة خريطة مزج الأرض (رمل، تراب، تربة) بالبكسل / Ground blend map resolution (sand, dirt, soil) in pixels */
   groundResolution: number;
   /** أقصى عدد للسكان والعمال المتحركين الظاهرين قرب الكاميرا / Max moving residents and workers shown near the camera */
   maxPeople: number;

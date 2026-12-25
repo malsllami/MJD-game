@@ -21,7 +21,7 @@ export class ModelLibrary {
   /** أبعاد النموذج الأصلية / Native model bounds */
   private readonly bounds = new Map<string, { min: Vector3; max: Vector3 }>();
 
-  constructor(private readonly scene: Scene) {}
+  constructor(readonly scene: Scene) {}
 
   /** تحميل نموذج (مرة واحدة لكل مسار) / Load a model (once per path) */
   load(path: string): Promise<AssetContainer> {

@@ -8,8 +8,11 @@ import {
 } from '../core/economy';
 import { checkClearing, startClearing } from '../core/frontier';
 import { checkTrade, trade, type Side } from '../core/market';
+import { openOutskirts } from '../core/outskirts';
 import { checkBuildingUpgrade, checkUpgrade, upgradeBuilding, upgradeGovernment } from '../core/progression';
 import type { BuildingDef, Deposit, GameDefinitions, GameState, Tile, World } from '../core/types';
+import { waterTheHomes } from '../core/village-water';
+import { spaceOldWall } from '../core/wall-spacing';
 import type { SaveService } from '../services/save-service';
 
 /** كيف بدأت الجلسة / How the session started */
@@ -28,7 +31,12 @@ export class GameSession {
 
   /** متابعة دولة محفوظة مع حساب الغياب / Continue a saved nation, crediting the absence */
   static resume(defs: GameDefinitions, world: World, saves: SaveService, saved: GameState, now: number): GameSession {
-    const resume = resumeAfterAbsence(saved, defs, world, now);
+    let n = 0;
+    const uid = () => `outskirts-${n++}`;
+    // الحفظ الأقدم تُفتح له أرض العمل خارج السور وقناة البيوت مرة واحدة / An older save gets the land outside the wall and the homes' channel once
+    const opened = openOutskirts(spaceOldWall(saved, defs), defs, world, now, uid);
+    const ready = opened.outskirts && !saved.outskirts ? waterTheHomes(opened, defs, now, uid) : opened;
+    const resume = resumeAfterAbsence(ready, defs, world, now);
     return new GameSession(defs, world, saves, resume.state, { kind: 'resumed', resume });
   }
 

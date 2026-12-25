@@ -97,7 +97,7 @@ function toDataUrl(pixels: Uint8Array): string {
   const canvas = document.createElement('canvas');
   canvas.width = WIDTH;
   canvas.height = HEIGHT;
-  const ctx = canvas.getContext('2d')!;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
   const image = ctx.createImageData(WIDTH, HEIGHT);
   const row = WIDTH * 4;
   for (let y = 0; y < HEIGHT; y++) image.data.set(pixels.subarray((HEIGHT - 1 - y) * row, (HEIGHT - y) * row), y * row);

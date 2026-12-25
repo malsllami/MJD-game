@@ -6,13 +6,14 @@
 // passers-by on connected roads; all from the real nation state, with no economic effect
 
 import {
-  Color3, LoadAssetContainerAsync, Texture, TransformNode, Vector3,
-  type AbstractMesh, type AnimationGroup, type AssetContainer, type Material, type Node, type PBRMaterial, type Scene, type ShadowGenerator,
+  AnimationGroup, Color3, Frustum, LoadAssetContainerAsync, Texture, TransformNode, Vector3,
+  type AbstractMesh, type AssetContainer, type Material, type Node, type PBRMaterial, type Quaternion, type Scene, type ShadowGenerator, type TargetedAnimation,
 } from '@babylonjs/core';
 import { styleOf } from '../assets/catalog';
 import { buildingStatus, connectedRoads, edgeCorners, staffingAt, tileKey } from '../core/economy';
 import type { BuildingDef, GameDefinitions, GameState, World } from '../core/types';
 import { sampleHeight, tileCenter, worldHalfExtents } from '../core/world-gen';
+import type { RoadLayout } from './road-layout';
 
 const PEOPLE = `${import.meta.env.BASE_URL}models/people/`;
 /** مكتبة الحركات: هيكل بلا مجسم، تُربط حركاته بكل شخصية بأسماء العظام / The motion library: a meshless skeleton whose motions bind to each character by bone name */
@@ -27,6 +28,15 @@ const WALK_SPEED = 0.32;
 const RESIDENTS_PER_WALKER = 2;
 /** بعد ظهور الناس عن مركز الكاميرا بالمربعات / How far from the camera centre people show, in tiles */
 const VIEW_TILES = 26;
+/** أبعد مسافة عن الكاميرا يُرسم فيها الناس بالمربعات / The farthest camera distance at which people are drawn, in tiles */
+const SHOWN_TILES = 18;
+/** عظام الأصابع، ومواد بلا ظل، وأصغر تغيّر يُعد حركة / Finger bones, shadowless materials, and the smallest change that counts as motion */
+const FINGERS = /^(index|middle|ring|pinky|thumb)_/;
+const SHADOWLESS = /hair|eye|brow/i;
+const STILL = 4e-3;
+/** أبعد مسافة تُرسم فيها العيون ثم الشعر بالمربعات؛ وراءها أصغر من أن تُرى وتكلّف خُمس زمن الرسم / How far eyes, then hair, are drawn, in tiles; past that they are too small to see yet cost a fifth of drawing time */
+const EYES_TILES = 3;
+const HAIR_TILES = 6;
 /** أقصى عمال ظاهرين في المبنى الواحد / Most workers shown at one building */
 const MAX_SHOWN_PER_BUILDING = 4;
 /** حصص الناس الظاهرين: العمال أولًا ثم الحمّالون، والباقي مارة / Shares of shown people: workers first, then carriers, the rest passers-by */
@@ -43,6 +53,12 @@ const LOOKS: Record<Look, { outfit: string; colors: string[] }> = {
   male_ranger: { outfit: 'M_Ranger', colors: ['T_Ranger_3_BaseColor'] },
   female_ranger: { outfit: 'M_Ranger', colors: ['T_Ranger_3_BaseColor'] },
 };
+
+/**
+ * ألوان ملابس الواحة: قطن فاتح وصوف رملي وأحمر ترابي؛ تتجاوز 1 كثيرًا لأن خامات الملابس داكنة جدًا. النماذج المجانية بلا ثوب ولا غترة
+ * Oasis cloth tints: pale cotton, sandy wool and earthy red; far above 1 since the outfit textures are very dark. The free models have no thobe or ghutra
+ */
+const CLOTH_TINTS: [number, number, number][] = [[12, 11.5, 10], [7.5, 5.8, 4], [6, 2.4, 1.7]];
 
 /** ألوان شعر طبيعية تُضرب في خامة الشعر الرمادية / Natural hair colours multiplied into the grey hair texture */
 const HAIR_COLORS = ['#2a1d14', '#3d2a1c', '#5a3b22', '#1a1512', '#6b3a20'];
@@ -99,9 +115,18 @@ interface Job {
 interface Actor {
   look: Look;
   root: TransformNode;
-  meshes: AbstractMesh[];
+  /** تفاصيل الوجه التي تظهر عن قرب فقط / Face details shown only up close */
+  eyes: AbstractMesh[];
+  hair: AbstractMesh[];
+  /** الحركات التي استُعملت، تُنشأ عند أول حاجة / The motions used so far, created on first need */
   groups: Map<string, AnimationGroup>;
+  bones: Map<string, TransformNode>;
+  /** وضع العظام الأصلي، يُستعاد بين حركة وأخرى / The bones' rest pose, restored between motions */
+  rest: { bone: TransformNode; position: Vector3; rotation: Quaternion | null }[];
   playing: string;
+  /** داخل الشاشة الآن، والوقت المتراكم وهو خارجها / On screen now, and the time accumulated while off it */
+  shown: boolean;
+  lag: number;
   job: Job | null;
   /** للعامل: نقطة عمله الحالية ومدة بقائه؛ للمار: الزاويتان وتقدمه بينهما / Worker: current spot and dwell; walker: two corners and progress */
   spot: Vector3;
@@ -141,6 +166,8 @@ function compoundTiles(state: GameState): { x: number; z: number }[] {
 
 export class People {
   private motions: AssetContainer | null = null;
+  /** مسارات كل حركة لكل مظهر بعد حذف ما لا يتحرك / Each motion's tracks per look, without what never moves */
+  private readonly tracks = new Map<string, TargetedAnimation[]>();
   private crate: AssetContainer | null = null;
   private readonly looks = new Map<Look, AssetContainer>();
   /** مواد الملابس لكل مظهر: الأصلية ثم البديلة / Outfit materials per look: the original, then the alternates */
@@ -148,6 +175,8 @@ export class People {
   private readonly hair = new Map<string, Material>();
   private readonly actors: Actor[] = [];
   private links = new Map<string, string[]>();
+  /** أين تظهر زوايا الطرق / Where road corners appear */
+  private layout: RoadLayout | null = null;
 
   constructor(
     private readonly scene: Scene,
@@ -164,11 +193,15 @@ export class People {
           const base = c.materials.find((m) => m.name === LOOKS[look].outfit) as PBRMaterial | undefined;
           if (!base) return;
           // خامات glTF لا تُقلب رأسيًا / glTF textures are not flipped vertically
-          this.outfits.set(look, [base, ...LOOKS[look].colors.map((t) => {
-            const m = base.clone(`${base.name}-${t}`);
-            m.albedoTexture = new Texture(`${PEOPLE}textures/${t}.jpg`, scene, false, false);
-            return m;
-          })]);
+          this.outfits.set(look, LOOKS[look].colors.flatMap((t) => {
+            const texture = new Texture(`${PEOPLE}textures/${t}.jpg`, scene, false, false);
+            return CLOTH_TINTS.map((tint, k) => {
+              const m = base.clone(`${base.name}-${t}-${k}`);
+              m.albedoTexture = texture;
+              m.albedoColor = new Color3(...tint);
+              return m;
+            });
+          }));
         });
         this.crate = crate;
         this.motions = motions;
@@ -182,7 +215,8 @@ export class People {
    * Match people to the state: workers at operating buildings near the camera by their staff, carriers for their output,
    * and passers-by on the roads by population
    */
-  sync(state: GameState, defs: GameDefinitions, now: number, focus: { x: number; z: number }, forest: (x: number, z: number) => boolean = () => false): void {
+  sync(state: GameState, defs: GameDefinitions, now: number, focus: { x: number; z: number }, layout: RoadLayout, forest: (x: number, z: number) => boolean = () => false): void {
+    this.layout = layout;
     if (!this.motions) return;
     const byId = new Map(defs.buildings.map((b) => [b.id, b]));
     const near = (x: number, z: number) => Math.hypot(x - focus.x, z - focus.z) <= VIEW_TILES;
@@ -311,12 +345,13 @@ export class People {
     const meshes = model.getChildMeshes(false);
     for (const m of meshes) {
       m.isPickable = false;
-      this.shadows?.addShadowCaster(m);
+      // الشعر والعينان لا يغيّران الظل / Hair and eyes make no difference to the shadow
+      if (!SHADOWLESS.test(m.material?.name ?? '')) this.shadows?.addShadowCaster(m);
     }
     // ربط حركات المكتبة بعظام هذه الشخصية بالاسم (الهيكل واحد في كل الحزم) / Bind the library motions to this character's bones by name (one skeleton across the kits)
-    const bones = new Map(model.getDescendants(false).map((n) => [n.name, n]));
-    const groups = new Map(this.motions.animationGroups.map((g) => [g.name, g.clone(g.name, (target: Node) => bones.get(target.name) ?? target)]));
-    for (const g of groups.values()) g.stop();
+    const bones = new Map(model.getDescendants(false).map((n) => [n.name, n as TransformNode]));
+    const moving = new Set(this.motions.animationGroups.flatMap((g) => g.targetedAnimations.map((t) => (t.target as Node).name)));
+    const rest = [...bones.values()].filter((b) => moving.has(b.name)).map((bone) => ({ bone, position: bone.position.clone(), rotation: bone.rotationQuaternion?.clone() ?? null }));
     // لون ملابس عشوائي من ألوان المظهر / A random outfit colour from the look's colours
     const colors = this.outfits.get(look) ?? [];
     const outfit = colors[Math.floor(Math.random() * colors.length)];
@@ -325,7 +360,7 @@ export class People {
     const hair = Math.floor(Math.random() * HAIR_COLORS.length);
     for (const m of meshes) if (m.material?.name.startsWith('M_Hair')) m.material = this.hairMaterial(m.material as PBRMaterial, hair);
     const actor: Actor = {
-      look, root, meshes, groups, playing: '', job: null, spot: Vector3.Zero(), next: null, timer: 0, from: '', to: '', t: 0, leg: 0, loaded: true, crate: null,
+      look, root, eyes: meshes.filter((m) => /eye|brow/i.test(m.material?.name ?? '')), hair: meshes.filter((m) => /hair/i.test(m.material?.name ?? '')), groups: new Map(), bones, rest, playing: '', shown: true, lag: 0, job: null, spot: Vector3.Zero(), next: null, timer: 0, from: '', to: '', t: 0, leg: 0, loaded: true, crate: null,
     };
     root.setEnabled(false);
     this.actors.push(actor);
@@ -387,7 +422,7 @@ export class People {
       actor.timer = 2 + Math.random() * 5;
       this.place(actor, actor.spot, this.towardBuilding(job, actor.spot));
     }
-    actor.root.setEnabled(true);
+    actor.root.setEnabled(actor.shown);
     this.play(actor, job.role === 'walker' || job.role === 'carrier' ? WALK : this.workAnim(job));
   }
 
@@ -400,8 +435,55 @@ export class People {
     if (actor.playing === name) return;
     actor.groups.get(actor.playing)?.stop();
     actor.playing = name;
-    const g = actor.groups.get(name);
-    if (g) g.start(true, 0.9 + Math.random() * 0.2);
+    if (!name) return;
+    const source = this.motions?.animationGroups.find((g) => g.name === name);
+    if (!source) return;
+    for (const { bone, position, rotation } of actor.rest) {
+      bone.position.copyFrom(position);
+      if (rotation) bone.rotationQuaternion?.copyFrom(rotation);
+    }
+    let group = actor.groups.get(name);
+    if (!group) {
+      group = new AnimationGroup(name, this.scene);
+      for (const t of this.tracksOf(source, actor)) group.addTargetedAnimation(t.animation, actor.bones.get((t.target as Node).name)!);
+      actor.groups.set(name, group);
+    }
+    group.start(true, 0.9 + Math.random() * 0.2, source.from, source.to);
+    if (!actor.shown) group.pause();
+  }
+
+  /**
+   * المسارات المتحركة فقط: ثوابت الموضع والحجم، وما يساوي الوضع الأصلي، وأصابع لا تُرى تشكل أكثر من أربعة أخماس الحساب بلا أثر
+   * Only the tracks that move: constant positions and scales, values equal to the rest pose, and fingers too small to see are over
+   * four fifths of the work with no effect
+   */
+  private tracksOf(source: AnimationGroup, actor: Actor): TargetedAnimation[] {
+    const key = `${actor.look}:${source.name}`;
+    let kept = this.tracks.get(key);
+    if (!kept) {
+      const rest = new Map(actor.rest.map((r) => [r.bone.name, r.rotation]));
+      kept = source.targetedAnimations.filter(({ animation, target }) => {
+        const { name } = target as Node;
+        if (!actor.bones.has(name) || FINGERS.test(name)) return false;
+        const values = animation.getKeys().map((k) => (k.value as Vector3 | Quaternion).asArray());
+        const still = (to: number[]) => values.every((v) => v.every((n, i) => Math.abs(n - to[i]) < STILL));
+        if (!still(values[0])) return true;
+        const own = rest.get(name);
+        return animation.targetProperty === 'rotationQuaternion' && !(own && still(own.asArray()));
+      });
+      this.tracks.set(key, kept);
+    }
+    return kept;
+  }
+
+  /** من خرج من الشاشة أو ابتعد كثيرًا يختفي وتتوقف حركته / Whoever leaves the screen or is too far is hidden and stops animating */
+  private setShown(actor: Actor, shown: boolean): void {
+    if (actor.shown === shown) return;
+    actor.shown = shown;
+    actor.root.setEnabled(shown);
+    const group = actor.groups.get(actor.playing);
+    if (shown) group?.play(true);
+    else group?.pause();
   }
 
   /**
@@ -439,7 +521,8 @@ export class People {
   }
 
   private corner(key: string): Vector3 {
-    const [x, z] = key.split(',').map(Number);
+    const [cx, cz] = key.split(',').map(Number);
+    const { x, z } = this.layout?.shown(cx, cz) ?? { x: cx, z: cz };
     const { halfX, halfZ } = worldHalfExtents(this.world);
     const s = this.world.settings.tileSize;
     return new Vector3(x * s - halfX, 0, z * s - halfZ);
@@ -453,11 +536,24 @@ export class People {
   }
 
   /** حركة كل الناس في الإطار / Every person's movement this frame */
-  private step(dt: number): void {
+  private step(frame: number): void {
     const s = this.world.settings.tileSize;
+    const camera = this.scene.activeCamera;
+    if (!camera) return;
+    const planes = Frustum.GetPlanes(camera.getTransformationMatrix());
     for (const actor of this.actors) {
       const job = actor.job;
       if (!job) continue;
+      const at = actor.root.position;
+      const distance = Vector3.Distance(at, camera.globalPosition) / s;
+      this.setShown(actor, distance < SHOWN_TILES && planes.every((p) => p.dotCoordinate(at) > -s * 0.3));
+      for (const m of actor.eyes) m.isVisible = distance < EYES_TILES;
+      for (const m of actor.hair) m.isVisible = distance < HAIR_TILES;
+      // خارج الشاشة تكفي أربع خطوات في الثانية / Off screen, four steps a second are enough
+      actor.lag += frame;
+      if (!actor.shown && actor.lag < 0.25) continue;
+      const dt = actor.lag;
+      actor.lag = 0;
       if (job.role === 'walker') {
         if (!this.links.has(actor.from)) continue;
         actor.t += dt * WALK_SPEED;
@@ -467,8 +563,8 @@ export class People {
           actor.from = actor.to;
           actor.to = this.pickCorner(actor.from, previous);
         }
-        const { at, dir } = this.roadside(this.corner(actor.from), this.corner(actor.to), actor.t);
-        this.place(actor, at, dir);
+        const { at: spot, dir } = this.roadside(this.corner(actor.from), this.corner(actor.to), actor.t);
+        this.place(actor, spot, dir);
         continue;
       }
       if (job.role === 'carrier') {

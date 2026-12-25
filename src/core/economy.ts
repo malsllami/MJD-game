@@ -8,6 +8,8 @@
 
 import type { BuildingDef, Deposit, GameDefinitions, GameState, PlacedBuilding, PlacedRoad, PlacedTorch, Stage, Tile, World } from './types';
 import { foundVillage } from './founding';
+import { barredToOutworks, isOutwork } from './outskirts';
+import { isRampart, isWallSpaced, touchesBuilding, touchesWall, wallReach } from './wall-spacing';
 import { activeWorks, isForestMode, settleClearings } from './frontier';
 import { canalNetwork, irrigationFactor, isCanal } from './irrigation';
 import { factorsOf, housingAt } from './levels';
@@ -182,12 +184,12 @@ function discoverWhere(state: GameState, world: World, near: (x: number, z: numb
 export function depositAt(world: World, state: GameState, x: number, z: number, resourceId?: string): Deposit | undefined {
   const key = tileKey(x, z);
   const fits = (d: Deposit) => (!resourceId || d.resourceId === resourceId) && d.tiles.includes(key);
-  return world.deposits.find((d) => state.discovered.includes(d.id) && fits(d)) ?? state.foundDeposits?.find(fits);
+  return knownDeposits(world, state).find(fits);
 }
 
 /** كل المكامن المعروفة: المكتشفة من العالم وما كشفه قطع الغابة / Every known deposit: discovered world ones and those clearing revealed */
 export function knownDeposits(world: World, state: GameState): Deposit[] {
-  return [...world.deposits.filter((d) => state.discovered.includes(d.id)), ...(state.foundDeposits ?? [])];
+  return [...world.deposits.filter((d) => state.discovered.includes(d.id) && !state.movedDeposits?.includes(d.id)), ...(state.foundDeposits ?? [])];
 }
 
 /**
@@ -299,11 +301,28 @@ function hubCorners(state: GameState): string[] {
   return out;
 }
 
+/** آخر نتائج الاتصال لكل قائمة طرق؛ يُسأل عنها لكل مبنى كل تحديث، ولا تتغير إلا بطريق جديد أو مكتمل / The latest connectivity per road list; asked for every building on each refresh, changing only when a road is added or completed */
+const connectivity = new WeakMap<GameState['roads'], Map<string, ReadonlySet<string>>>();
+
 /**
- * حواف الطرق المتصلة بمبنى الحكم (بحث عبر الزوايا)؛ includePlanned تشمل الطرق تحت الإنشاء
- * Road edges connected to the government building (a search across corners); includePlanned counts roads under construction
+ * حواف الطرق المتصلة بمبنى الحكم؛ includePlanned تشمل الطرق تحت الإنشاء
+ * Road edges connected to the government building; includePlanned counts roads under construction
  */
-export function connectedRoads(state: GameState, at: number, includePlanned = false): Set<string> {
+export function connectedRoads(state: GameState, at: number, includePlanned = false): ReadonlySet<string> {
+  // المكتمل يزداد فقط مع الوقت، فعدده يكفي لتمييز النتيجة / Finished roads only grow with time, so their count identifies the result
+  let count = 0;
+  for (const r of state.roads) if (includePlanned || r.completesAt <= at) count++;
+  const { x, z, radius } = state.settlement;
+  const key = `${x},${z},${radius}|${count}`;
+  let results = connectivity.get(state.roads);
+  if (!results) connectivity.set(state.roads, (results = new Map()));
+  let found = results.get(key);
+  if (!found) results.set(key, (found = searchRoads(state, at, includePlanned)));
+  return found;
+}
+
+/** بحث عبر الزوايا بدءًا من مجمع الحكم / A search across corners starting from the government compound */
+function searchRoads(state: GameState, at: number, includePlanned: boolean): Set<string> {
   const byCorner = new Map<string, string[]>();
   for (const r of state.roads) {
     if (!includePlanned && r.completesAt > at) continue;
@@ -336,7 +355,7 @@ export function connectedRoads(state: GameState, at: number, includePlanned = fa
  * هل يطل المربع على طريق متصل، أو يجاور مبنى الحكم مباشرة؟
  * Does the tile face a connected road, or sit right beside the government building?
  */
-export function hasRoadAccess(state: GameState, x: number, z: number, connected: Set<string>): boolean {
+export function hasRoadAccess(state: GameState, x: number, z: number, connected: ReadonlySet<string>): boolean {
   if (tileEdges(x, z).some((e) => connected.has(e))) return true;
   return NEIGHBOURS.some(([dx, dz]) => isSettlementTile(state, x + dx, z + dz));
 }
@@ -367,6 +386,8 @@ export function autoRoadPath(defs: GameDefinitions, world: World, state: GameSta
   const owned = new Set(state.territory);
   const inside = (edge: string) => edgeTiles(edge).every(([x, z]) => owned.has(tileKey(x, z)));
   const allowed = (edge: string) => !!roadAt(state, edge) || (inside(edge) && checkRoadEdge(defs, world, free, road, edge).ok);
+  // الطريق التلقائي يعبر السور من بوابته لا من جسمه / The automatic road crosses a wall through its gate, not its body
+  const blocked = new Set(state.walls.filter((w) => defs.buildings.find((b) => b.id === w.buildingId)?.model === 'wall').flatMap((w) => edgeCorners(w.edge).map(([x, z]) => tileKey(x, z))));
   // بحث بأقل كلفة على (الزاوية، الاتجاه): خطوة = 1، وانعطاف = TURN_COST / A least-cost search over (corner, direction): a step is 1, a turn TURN_COST
   type Node = { corner: string; dir: number; cost: number; prev: Node | null; edge: string | null };
   const open: Node[] = [...starts].map((corner) => ({ corner, dir: -1, cost: 0, prev: null, edge: null }));
@@ -376,6 +397,7 @@ export function autoRoadPath(defs: GameDefinitions, world: World, state: GameSta
     const node = open.pop()!;
     const seen = `${node.corner}|${node.dir}`;
     if ((best.get(seen) ?? Infinity) < node.cost) continue;
+    if (node.prev && blocked.has(node.corner)) continue;
     const [x, z] = node.corner.split(',').map(Number);
     for (let dir = 0; dir < NEIGHBOURS.length; dir++) {
       const [dx, dz] = NEIGHBOURS[dir];
@@ -446,7 +468,9 @@ export function wallLine(state: GameState, edge: string): string[] {
  * Wall pieces now inside the nation (nation land on both sides), like the old wall after growing
  */
 export function innerWalls(state: GameState, defs: GameDefinitions): string[] {
-  const owned = new Set(state.territory);
+  // أرض العمل خارج السور عمدًا، فالسور بينها وبين القرية ليس قديمًا / The working land lies outside the wall by design, so the wall between it and the village is not an old one
+  const outskirts = new Set(state.outskirts);
+  const owned = new Set(state.territory.filter((k) => !outskirts.has(k)));
   return state.walls
     .filter((w) => ['wall', 'gate'].includes(defs.buildings.find((b) => b.id === w.buildingId)?.model ?? ''))
     .filter((w) => edgeTiles(w.edge).every(([x, z]) => owned.has(tileKey(x, z))))
@@ -471,9 +495,8 @@ export function swapWall(state: GameState, defs: GameDefinitions, edge: string, 
   return { ...state, resources, walls: state.walls.map((w) => (w.edge === edge ? { ...w, buildingId: to.id } : w)) };
 }
 
-/** حافة في الدولة على أحد جانبيها، بأرض تسمح بالمبنى / An edge with nation land on one side that allows the building */
-function edgeLandCheck(world: World, state: GameState, def: BuildingDef, edge: string): Check {
-  const owned = new Set(state.territory);
+/** حافة في الدولة (أو ضمن owned) على أحد جانبيها، بأرض تسمح بالمبنى / An edge with nation land (or land in owned) on one side that allows the building */
+function edgeLandCheck(world: World, state: GameState, def: BuildingDef, edge: string, owned: ReadonlySet<string> = new Set(state.territory)): Check {
   const sides = edgeTiles(edge)
     .map(([x, z]) => (x >= 0 && z >= 0 && x < world.settings.tilesX && z < world.settings.tilesZ ? world.tiles[z * world.settings.tilesX + x] : null))
     .filter((t): t is Tile => !!t);
@@ -486,15 +509,17 @@ function edgeLandCheck(world: World, state: GameState, def: BuildingDef, edge: s
 }
 
 /**
- * هل يمكن رسم السور أو البوابة على هذه الحافة؟ مفتوح، وفي الدولة، وليس فوق طريق، والموارد كافية
- * Can the wall or gate go on this edge? Unlocked, in the nation, not over a road, and affordable
+ * هل يمكن رسم السور أو البوابة على هذه الحافة؟ مفتوح، وفي الدولة أو على بُعد مربع منها، وليس فوق طريق ولا ملاصقًا لمبنى، والموارد كافية
+ * Can the wall or gate go on this edge? Unlocked, in the nation or a tile outside it, not over a road nor touching a building, and affordable
  */
 export function checkWallEdge(defs: GameDefinitions, world: World, state: GameState, wall: BuildingDef, edge: string, now: number): Check {
   const gaps = unlockGaps(wall, state, defs, now);
   if (gaps.length) return { ok: false, reason: `${wall.name} مقفل؛ يحتاج: ${gaps.join('، ')}` };
   if (roadAt(state, edge)) return { ok: false, reason: `لا يُبنى ${wall.name} فوق طريق` };
-  const land = edgeLandCheck(world, state, wall, edge);
+  const spaced = isRampart(wall) && isWallSpaced(defs);
+  const land = edgeLandCheck(world, state, wall, edge, spaced ? wallReach(state.territory) : undefined);
   if (!land.ok) return land;
+  if (spaced && touchesBuilding(state, edge)) return { ok: false, reason: `اترك مربعًا للطريق بين ${wall.name} والمباني` };
   const shortage = missingResources(defs, state, wall.cost);
   if (shortage) return { ok: false, reason: `الموارد غير كافية؛ ينقص ${shortage}` };
   return { ok: true };
@@ -728,6 +753,8 @@ export function checkPlacement(defs: GameDefinitions, world: World, state: GameS
   if (!state.territory.includes(tileKey(tile.x, tile.z))) return { ok: false, reason: 'المربع خارج حدود الدولة؛ ضمّه للدولة أولًا' };
   const occupant = buildingAt(state, tile.x, tile.z);
   if (occupant && occupant.uid !== opts.ignoreUid) return { ok: false, reason: 'يوجد مبنى في هذا المربع' };
+  if (isWallSpaced(defs) && touchesWall(state, defs, tile.x, tile.z)) return { ok: false, reason: 'المربع ملاصق للسور؛ اترك بينهما مساحة للطريق أو أزل قطعة السور' };
+  if (isOutwork(building) && barredToOutworks(state, defs).has(tileKey(tile.x, tile.z))) return { ok: false, reason: 'المزارع والمحاجر والمناجم خارج السور؛ ابنها على أرضها أمام البوابة، وداخل السور للبيوت والأسواق والمخازن' };
   // منشأة المكمن تُبنى على مكمنها أيًّا كانت أرضه (في العالم المستوي تقع المعادن على السهل)
   // A deposit facility is built on its deposit whatever the land (ores lie on the plain in a flat world)
   if (!building.requiresDeposit && !building.allowedTerrain.includes(tile.terrainId)) {

@@ -3,20 +3,23 @@
 // File responsibility: wires the session to the world and HUD — modes (build, draw roads on the grid, bulldoze roads, move),
 // selection and commands, deposits and survey, the time loop and autosave
 
-import { Color3, type AbstractMesh, type TransformNode } from '@babylonjs/core';
+import { Color3, Vector3, type AbstractMesh, type TransformNode } from '@babylonjs/core';
 import { compoundLook, eraOf, styleOf, type Era } from '../assets/catalog';
 import { COMPOUND_ENTRANCE_X, compoundPlaza, TILE_METRES } from '../assets/village-kit';
 import { APP_CONFIG } from '../config/app.config';
 import {
   buildingAt, buildingStatus, checkMove, checkPlacement, cornerPath, costShare, depositAt, edgeTiles, housingCapacity, isRoad,
-  autoRoadPath, capacityAt, isSettlementTile, isUnderConstruction, isWall, netRates, placeWallPath, wallAt, nextStage, pathEdges, placeRoadPath, roadAt, stageById, surveyCost, tileKey, annexCost, knownDeposits, isTorch, movePercent, PAVING_MODELS, checkTorch, torchNear, torchPoint, wallNear, wallLine, innerWalls,
+  autoRoadPath, capacityAt, edgeCorners, isSettlementTile, isUnderConstruction, isWall, netRates, placeWallPath, wallAt, nextStage, pathEdges, placeRoadPath, roadAt, stageById, surveyCost, tileKey, annexCost, knownDeposits, isTorch, movePercent, PAVING_MODELS, checkTorch, torchNear, torchPoint, wallNear, wallLine, innerWalls,
 } from '../core/economy';
 import { checkClearing, clearingParcel, expansionQuota, isForestMode, runningClearings, waterTiles } from '../core/frontier';
 import { canalNetwork, isCanal } from '../core/irrigation';
 import { governmentLevel, governmentLevelOf, levelOf, levelRow } from '../core/levels';
 import { placementAdvice, zoneTest } from '../core/placement-guide';
-import type { BuildingDef, ContextCommand, EntityType, GameDefinitions, Tile, World } from '../core/types';
-import { tileAtPoint } from '../core/world-gen';
+import { isRampart, isWallSpaced, touchesWall, wallReach } from '../core/wall-spacing';
+import { mainStreet } from '../world/main-street';
+import { scatter } from '../assets/oasis-shapes';
+import type { BuildingDef, ContextCommand, EntityType, GameDefinitions, Tile, World, GameState } from '../core/types';
+import { sampleHeight, tileAtPoint, worldHalfExtents } from '../core/world-gen';
 import { BuildBar } from '../ui/build-bar';
 import { ConfirmBar } from '../ui/confirm-bar';
 import { createHud, renderCivic, renderClock, renderResources, toggleDockPanel } from '../ui/hud';
@@ -33,14 +36,21 @@ import type { DragPoint, GameScene } from '../world/game-scene';
 import { GhostPreview } from '../world/ghost-preview';
 import { GridLines } from '../world/grid-lines';
 import { RoadNetwork } from '../world/road-network';
-import { WallNetwork } from '../world/wall-network';
+import { falajEdges, Waterways } from '../world/waterways';
 import { Animals } from '../world/animals';
 import { createSettlementModel } from '../world/settlements';
 import { Thumbnails } from '../world/thumbnails';
 import { TileSetFill } from '../world/tile-set-fill';
 import { TileSetOutline } from '../world/tile-set-outline';
-import { Traffic } from '../world/traffic';
-import { VillageWall } from '../world/village-wall';
+import { Carts } from '../world/carts';
+import { LightPools, type Pool } from '../world/light-pools';
+import { Smoke } from '../world/smoke';
+import { roadSide } from '../world/building-stance';
+import { gateOpenings, VillageWall } from '../world/village-wall';
+import { planRing, type RingPlan } from '../world/ring-plan';
+import { RingRoad } from '../world/ring-road';
+import { RoadLayout } from '../world/road-layout';
+import type { PathPoint } from '../world/winding-path';
 import { drawWater } from '../world/ponds';
 import type { GameSession } from './game-session';
 
@@ -56,8 +66,23 @@ const BRANCH_MAX = 6;
 const DECOR_MODELS = new Set(['garden', 'park', 'pond']);
 /** بُعد الضغط عن قطعة السور الذي يختارها، بالمربعات / How close a tap must be to pick a wall piece, in tiles */
 const WALL_PICK_TILES = 0.14;
+/** المستوى الذي تكتسب عنده بيوت الطين طوابق علوية / The level at which mud houses gain upper storeys */
+const GROWN_LEVEL = 3;
+/** عمق المدخل الخالي أمام البوابة الرئيسية وخلفها بالمربعات / How deep the clear approach is on each face of a main gate, in tiles */
+const GATE_APPROACH = 4;
+/** دروب المستوطنة ضيقة متعرجة، ودروب القرية أوضح، وشوارع المدينة أعرض وأقوم / A settlement's tracks are narrow and winding, a village's clearer, a city's streets wider and straighter */
+const roadLook = (level: number) => (level < GROWN_LEVEL ? { roadWidth: 0.17, roadSway: 0.13 } : level < 6 ? { roadWidth: 0.23, roadSway: 0.1 } : { roadWidth: 0.27, roadSway: 0.06 });
 /** مدة ظهور أسماء المكامن بعد المسح / How long deposit names show after a survey */
 const SURVEY_LABELS_MS = 10000;
+
+/** مداخل البوابات الرئيسية: مربعات بلا نخيل، ودروب تعبرها، وزوايا البوابات / Main gate approaches: palm-free tiles, the tracks through them, and the gates' corners */
+interface GateApproaches {
+  clear: string[];
+  track: string[];
+  /** ذراعا كل درب مرتبان من البوابة إلى الخارج وإلى الداخل / Each track's two arms, ordered from the gate outward and inward */
+  arms: string[][];
+  corners: string[];
+}
 
 /** وضع التفاعل الحالي / Current interaction mode */
 type Mode =
@@ -103,13 +128,18 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
   const suggested = new TileSetFill(game.scene, world, new Color3(0.98, 0.8, 0.35), 0.22, 0.1);
   // شبكة خضراء تظهر عند البناء والرسم، أو دائمًا بزر الشبكة / A green grid shown while building and drawing, or always via the grid button
   const grid = new GridLines(game.scene, world, new Color3(0.62, 1, 0.55), 0.3, 0.12);
-  const roadPreview = new GridLines(game.scene, world, new Color3(1, 0.85, 0.35), 1, 0.3);
+  // طريق السور يلاصقه، فيراه كل من يرسم الطرق أو يمشي عليها في الموضع نفسه / The wall road hugs the wall, so all that draw or walk the roads see it in one place
+  const roadLayout = new RoadLayout();
+  const roadPreview = new GridLines(game.scene, world, new Color3(1, 0.85, 0.35), 1, 0.3, roadLayout);
   // الطريق الترابي ترسمه خامة الأرض حين تتوفر / The dirt road is painted by the ground texture when available
-  const roads = new RoadNetwork(game.scene, world, byId, game.dayNight.lights, game.ground ? new Set(['road']) : new Set());
-  const traffic = new Traffic(game.scene, world, game.library);
-  const walls = new WallNetwork(game.scene, world, byId);
+  const roads = new RoadNetwork(game.scene, world, byId, game.dayNight.lights, roadLayout, game.ground ? new Set(['road', 'paved-road']) : new Set());
+  const ringRoad = new RingRoad(game.scene, world, game.shadows);
+  const carts = new Carts(game.scene, world, game.library, game.shadows, roadLayout);
+  const lightPools = new LightPools(game.scene, game.dayNight.lights);
+  const smoke = new Smoke(game.scene, world.settings.tileSize / TILE_METRES);
+  const waterways = new Waterways(game.scene, world, defs, byId, game.shadows, roadLayout);
   const villageWall = new VillageWall(game.scene, world, byId, game.dayNight.lights, game.shadows);
-  drawWater(game.scene, world, game.library, game.shadows);
+  drawWater(game.scene, world, game.shadows);
   const animals = new Animals(game.scene, world, game.library, game.shadows);
   const models = new BuildingModels(
     game.scene, world, game.library, byId, game.shadows,
@@ -128,7 +158,7 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
   const levelEra = (level: number): Era => {
     const stage = stageEra();
     const style = levelRow(defs, level).style;
-    return stage === 'modern' || !style ? stage : style === 'stone' ? 'transitional' : 'primitive';
+    return stage === 'modern' || !style ? stage : style === 'stone' ? 'transitional' : level >= GROWN_LEVEL ? 'settled' : 'primitive';
   };
   /** المبنى الجديد يبدأ بالمستوى الأول / A new building starts at level 1 */
   const era = () => levelEra(1);
@@ -218,7 +248,7 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     if (key === settlementKey) return;
     const announce = settlementKey ? (settlementKey.split('|')[0] === stage ? 'level' : 'stage') : '';
     settlementKey = key;
-    const look = compoundLook(level, levelEra(level) !== 'primitive', compoundTiles, stageById(defs, stage).order);
+    const look = compoundLook(level, ['transitional', 'modern'].includes(levelEra(level)), compoundTiles, stageById(defs, stage).order);
     void createSettlementModel(game.library, game.scene, game.tileAnchor(settlementTile), world.settings.tileSize, look, game.shadows).then((next) => {
       if (settlement) {
         for (const m of settlement.meshes) game.unregisterPickable(m);
@@ -257,6 +287,13 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     return { paving: [flip(compoundPlaza((compoundTiles * TILE_METRES) / 2)), { x0: gate - 0.14, z0: cz - half - 0.12, x1: gate + 0.14, z1: cz - half }] };
   })();
 
+  // الساحة أمام المجمع: المربعات الثلاثة التي يصب فيها الشارع الرئيسي، ترابية في القرية ومرصوفة في البلدة
+  // The square before the compound: the three tiles the main street opens into, dirt in the village and paved in the town
+  const front = settlementTile.z - Math.floor(compoundTiles / 2);
+  const squareKeys = compoundTiles > 1 ? [-1, 0, 1].map((dx) => tileKey(settlementTile.x + dx, front - 1)) : [];
+  const forecourt = (level: number) => (compoundTiles > 1 ? { square: { x0: settlementTile.x - (level < GROWN_LEVEL ? 0.6 : 0.95), x1: settlementTile.x + (level < GROWN_LEVEL ? 1.6 : 1.95), z0: front - 0.95, z1: front + 0.1 } } : {});
+  const pavedForecourt = (level: number) => (compoundTiles > 1 && ['transitional', 'modern'].includes(levelEra(level)) ? [{ x0: settlementTile.x - 0.7, x1: settlementTile.x + 1.7, z0: front - 0.8, z1: front }] : []);
+
   /** حدود الدولة في العالم مع هامش مربعين، لتبقى الكاميرا حولها / The nation's world bounds plus two tiles, keeping the camera around it */
   function territoryArea(territory: string[]): { minX: number; maxX: number; minZ: number; maxZ: number } {
     let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
@@ -271,8 +308,22 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
 
   // ===== الأوضاع / Modes =====
 
+  /** خط الحدود يظهر أثناء البناء والرسم ومع الشبكة، فلا يغطي الطريق الدائري في غيرها / The border line shows while building, drawing or with the grid on, so it never lies over the ring road otherwise */
+  function showBorders(): void {
+    if (gridAlways || mode.kind !== 'idle' || !isWallSpaced(defs)) borders.show(session.state.territory);
+    else borders.clear();
+  }
+
+  /** شبكة الدولة، ومعها المربع الذي حولها عند رسم السور لأنه يُبنى على طرفه / The nation's grid, plus the tile around it while drawing a wall, which stands on its far side */
+  function showGrid(): void {
+    const { territory } = session.state;
+    grid.showTiles(mode.kind === 'road' && isRampart(mode.building) && isWallSpaced(defs) ? [...wallReach(territory)] : territory);
+  }
+
   function setMode(next: Mode): void {
     mode = next;
+    showGrid();
+    showBorders();
     grid.setVisible(gridAlways || next.kind !== 'idle');
     buildBar.setArmed(next.kind === 'place' || next.kind === 'road' || next.kind === 'torch' ? next.building.id : null);
     roadPreview.clear();
@@ -299,6 +350,7 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
       if (current.kind === 'move') return checkMove(defs, world, state, current.uid, tile, now).ok;
       const b = current.building;
       if (isSettlementTile(state, x, z) || buildingAt(state, x, z) || !b.allowedTerrain.includes(tile.terrainId)) return false;
+      if (isWallSpaced(defs) && touchesWall(state, defs, x, z)) return false;
       return !b.requiresDeposit || !!depositAt(world, state, x, z, b.requiresDeposit);
     };
     const fitting = state.territory.filter(fits);
@@ -397,6 +449,8 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
       confirm.hide();
     };
     return {
+      // الطريق والهدم يتبعان الطريق حيث يظهر، والسور يتبع الشبكة / Roads and bulldozing follow the road where it appears; walls follow the grid
+      ...(wall ? {} : { snap: (at: PathPoint) => roadLayout.nearest(at) }),
       start(at: DragPoint) {
         confirm.hide();
         // السحب من أحد طرفي المسار المعروض يعدّله من ذلك الطرف، وإلا يبدأ مسارًا جديدًا
@@ -448,20 +502,25 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
 
   // ===== التحديد والأوامر / Selection and commands =====
 
-  game.onTileClick((tile, at) => {
+  game.onTileClick((tile, at, sight) => {
     if (mode.kind === 'torch') return previewTorch(mode.building, at, mode.movingUid);
     if (mode.kind === 'place') return previewBuild(mode.building, tile);
     if (mode.kind === 'move') return previewMove(mode.uid, tile);
     if (mode.kind === 'road' || mode.kind === 'bulldoze') return;
+    // السور يُختار من أي جزء يراه اللاعب منه، لا من أسفله فقط / A wall is picked by any part the player sees, not only its foot
+    const seen = villageWall.pick(sight);
+    const piece = session.state.walls.find((w) => w.edge === seen) ?? wallNear(session.state, defs, at, WALL_PICK_TILES);
     selected = tile;
-    game.highlight(tile);
+    game.highlight(piece ? null : tile);
     parcelPreview.clear();
     // الضغط قرب شعلة يفتح أوامرها: نقل أو إزالة / Tapping near a torch opens its commands: move or remove
     const lit = torchNear(session.state, at, TORCH_PICK_TILES);
     if (lit) return openTorch(lit.uid);
     // الضغط على قطعة سور أو بوابة يفتح أوامرها / Tapping a wall or gate piece opens its commands
-    const piece = wallNear(session.state, defs, at, WALL_PICK_TILES);
-    if (piece) return openWall(piece.edge, at);
+    if (piece) {
+      const [[ax, az], [bx, bz]] = edgeCorners(piece.edge);
+      return openWall(piece.edge, { x: (ax + bx) / 2, z: (az + bz) / 2 });
+    }
     // الضغط على مبنى يدخل إليه: تقترب الكاميرا وتفتح لوحته؛ والمربع الفارغ يفتح القائمة الدائرية
     // Tapping a building enters it: the camera closes in and its panel opens; an empty tile opens the radial menu
     const placed = buildingAt(session.state, tile.x, tile.z);
@@ -688,6 +747,7 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     const action = (e.target as HTMLElement).closest<HTMLElement>('[data-action]')?.dataset.action;
     if (action === 'toggle-grid') {
       gridAlways = !gridAlways;
+      showBorders();
       root.querySelector('[data-action="toggle-grid"]')?.setAttribute('aria-pressed', String(gridAlways));
       grid.setVisible(gridAlways || mode.kind !== 'idle');
       toast.show(gridAlways ? 'شبكة المربعات ظاهرة دائمًا' : 'الشبكة تظهر عند البناء ورسم الطرق فقط');
@@ -705,6 +765,88 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
   });
 
   // ===== الحلقة الزمنية والتحديث / Time loop and refresh =====
+
+  /** ما يخضرّ على الأرض: حول البرك والآبار، وفوق الأرض الخصبة المعروفة / What turns green on the ground: around ponds and wells, and on known fertile land */
+  const greenSpots = (state: GameState) => {
+    const spots = (keys: string[], r: number) => keys.map((k) => {
+      const [x, z] = k.split(',').map(Number);
+      return { x: x + 0.5, z: z + 0.5, r };
+    });
+    const fertile = knownDeposits(world, state).filter((d) => d.resourceId === 'food').flatMap((d) => d.tiles);
+    return [...spots(world.ponds, 1.6), ...spots(world.springs, 1.4), ...spots(fertile, 0.95)];
+  };
+
+  /** ممر من باب كل مبنى إلى منتصف ضلع طريقه / A path from each building's door to the middle of its road side */
+  const footpaths = (state: GameState): [PathPoint, PathPoint][] => {
+    const edges = new Set(state.roads.map((r) => r.edge));
+    return state.buildings.flatMap((b): [PathPoint, PathPoint][] => {
+      const yaw = roadSide(b, edges);
+      if (yaw === null) return [];
+      const at = (d: number): PathPoint => ({ x: b.x + 0.5 + Math.sin(yaw) * d, z: b.z + 0.5 + Math.cos(yaw) * d });
+      // نهاية الممر على الطريق حيث يظهر / The path ends on the road where it appears
+      const [dx, dz] = [Math.round(Math.sin(yaw)), Math.round(Math.cos(yaw))];
+      const side = dx ? [0, 1].map((k) => roadLayout.shown(b.x + (dx + 1) / 2, b.z + k)) : [0, 1].map((k) => roadLayout.shown(b.x + k, b.z + (dz + 1) / 2));
+      return [[at(0.25), { x: (side[0].x + side[1].x) / 2, z: (side[0].z + side[1].z) / 2 }]];
+    });
+  };
+
+  /** مداخل البوابات الرئيسية: مربعات خالية من النخيل على وجهيها، ودرب يعبرها / Main gate approaches: palm-free tiles on both faces and a track through */
+  const gateApproaches = (state: GameState): GateApproaches => {
+    const gates = state.walls.filter((w) => byId.get(w.buildingId)?.model === 'gate').map((w) => w.edge).sort();
+    const clear: string[] = [];
+    const track: string[] = [];
+    const arms: string[][] = [];
+    const corners: string[] = [];
+    for (const { x, z, horizontal } of gateOpenings(gates).filter((o) => o.main)) {
+      corners.push(tileKey(Math.round(x), Math.round(z)));
+      const [before, after]: string[][] = [[], []];
+      for (let depth = -GATE_APPROACH; depth < GATE_APPROACH; depth++) {
+        // فسحة غير منتظمة: تتسع يمينًا أو يسارًا في بعض الصفوف / An uneven clearing: some rows widen to the left or right
+        const sides = [-1, 0, ...[-2, 1].filter((s) => scatter(x * 3 + z * 7 + depth * 5 + s) < 0.55)];
+        for (const side of sides) clear.push(horizontal ? tileKey(Math.round(x) + side, z + depth) : tileKey(x + depth, Math.round(z) + side));
+        const edge = horizontal ? `v:${Math.round(x)},${z + depth}` : `h:${x + depth},${Math.round(z)}`;
+        if (depth < 0) before.unshift(edge);
+        else after.push(edge);
+      }
+      arms.push(before, after);
+      track.push(...before, ...after);
+    }
+    return { clear, track, arms, corners };
+  };
+
+  /** الطرق حسب مرتبتها: شارع رئيسي من البوابة إلى الساحة، وشوارع مرصوفة، وأزقة / Roads by rank: a main street from the gate to the plaza, paved streets, and alleys */
+  const streetMarks = (state: GameState, gates: GateApproaches, ring: RingPlan) => {
+    const around = new Set(ring.edges);
+    const streets = state.roads.filter((r) => byId.get(r.buildingId)?.model === 'paved-road' && !around.has(r.edge)).map((r) => r.edge);
+    // الشارع المرصوف قرب البوابة يمتد رصفه إليها فلا ينقطع ترابًا / Paving near a gate runs up to it rather than breaking into dirt
+    const corners = new Set(streets.flatMap((e) => edgeCorners(e).map(([x, z]) => tileKey(x, z))));
+    for (const arm of gates.arms) streets.push(...arm.slice(0, arm.findIndex((e) => edgeCorners(e).some(([x, z]) => corners.has(tileKey(x, z)))) + 1));
+    const paved = new Set(streets);
+    const all = [...new Set([...state.roads.map((r) => r.edge), ...gates.track])];
+    const plaza = tileKey(settlementTile.x, settlementTile.z - (state.settlement.radius ?? 0));
+    const avenue = new Set([...mainStreet(all, gates.corners, plaza), ...gates.track].filter((e) => !paved.has(e) && !around.has(e)));
+    return {
+      streets,
+      avenue: [...avenue],
+      roads: all.filter((e) => !paved.has(e) && !avenue.has(e) && !around.has(e)),
+      ring: ring.spans.map(([a, b]) => [a.outer, b.outer, b.inner, a.inner]),
+    };
+  };
+
+  /** هالات الضوء ليلًا: أبواب المباني، والمشاعل المكتملة، ومدخل مجمع الحكم / Night light pools: doors, finished torches and the government compound's entrance */
+  const nightPools = (state: GameState, now: number): Pool[] => {
+    const { tileSize } = world.settings;
+    const { halfX, halfZ } = worldHalfExtents(world);
+    const at = (tx: number, tz: number) => {
+      const [x, z] = [tx * tileSize - halfX, tz * tileSize - halfZ];
+      return new Vector3(x, Math.max(0, sampleHeight(world, x, z)), z);
+    };
+    return [
+      ...models.doorsteps().map((p) => ({ at: p, radius: tileSize * 0.34 })),
+      ...(state.torches ?? []).filter((t) => t.completesAt <= now).map((t) => ({ at: at(torchPoint(t).x, torchPoint(t).z), radius: tileSize * 0.6 })),
+      { at: at(settlementTile.x + 0.5, settlementTile.z + 0.5 - compoundTiles * 0.22), radius: tileSize * 0.8 },
+    ];
+  };
 
   let lastHud = 0;
   const completed = new Set(session.state.buildings.filter((b) => !isUnderConstruction(b, Date.now())).map((b) => b.uid));
@@ -724,28 +866,53 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
         if (Math.max(Math.abs(x - settlementTile.x), Math.abs(z - settlementTile.z)) > firstRadius) cleared.add(k);
       }
     }
+    roadLayout.sync(state, new Set(state.walls.filter((w) => isRampart(byId.get(w.buildingId))).map((w) => w.edge)));
+    const gates = gateApproaches(state);
+    const ring = planRing(state.roads.map((r) => r.edge), new Map(roadLayout.corners), new Set(state.buildings.map((b) => tileKey(b.x, b.z))), gates.corners);
+    ringRoad.sync(ring);
+    // مربع الطريق بين القرية والسور خالٍ من النخيل / The road tile between the village and the wall is free of palms
+    const owned = new Set(state.territory);
+    const verge = isWallSpaced(defs) ? [...wallReach(state.territory)].filter((k) => !owned.has(k)) : [];
+    for (const k of [...gates.clear, ...squareKeys, ...verge]) cleared.add(k);
+    // صخور المكامن التي انتقلت خارج السور لا تبقى داخله، وأشجارها تبقى خضرة / Rocks of deposits moved outside the wall do not stay inside; their trees remain as greenery
+    for (const d of world.deposits) if (d.resourceId !== 'wood' && state.movedDeposits?.includes(d.id)) for (const k of d.tiles) cleared.add(k);
     nature.hide(cleared);
     // تراب تحت الطرق والمباني، وتربة محروثة تحت الحقول / Dirt under roads and buildings, tilled soil under fields
     // البلاط الحجري يُرصف، والرملي ترابٌ رملي، وغيرهما تراب تحت المبنى / Stone paving is paved, sand paving is sandy dirt, others dirt under the building
     const model = (id: string) => byId.get(id)?.model;
     const stone = state.buildings.filter((b) => model(b.buildingId) === 'paving-stone');
+    const canals = state.walls.filter((w) => isCanal(byId.get(w.buildingId))).map((w) => w.edge);
+    const falaj = falajEdges(state, canals, byId);
     game.ground?.paint({
       dirt: [...[...world.ponds, ...world.springs].map((k) => { const [x, z] = k.split(',').map(Number); return { x, z }; }), ...(compoundTiles > 1 ? [] : [state.settlement]), ...state.buildings.filter((b) => model(b.buildingId) !== 'field' && model(b.buildingId) !== 'paving-stone').map((b) => ({ x: b.x, z: b.z }))],
       soil: state.buildings.filter((b) => model(b.buildingId) === 'field').map((b) => ({ x: b.x, z: b.z })),
-      roads: state.roads.map((r) => r.edge),
-      canals: state.walls.filter((w) => isCanal(byId.get(w.buildingId))).map((w) => w.edge),
-      paving: [...(compoundGround.paving ?? []), ...stone.map((b) => ({ x0: b.x + 0.04, z0: b.z + 0.04, x1: b.x + 0.96, z1: b.z + 0.96 }))],
+      ...streetMarks(state, gates, ring),
+      ...forecourt(governmentLevelOf(defs, state)),
+      movedCorners: roadLayout.corners,
+      footpaths: footpaths(state),
+      ...roadLook(governmentLevelOf(defs, state)),
+      canals: canals.filter((e) => !falaj.has(e)),
+      falaj: [...falaj],
+      streams: state.walls.filter((w) => model(w.buildingId) === 'stream').map((w) => w.edge),
+      green: greenSpots(state),
+      paving: [...(compoundGround.paving ?? []), ...pavedForecourt(governmentLevelOf(defs, state)), ...stone.map((b) => ({ x0: b.x + 0.04, z0: b.z + 0.04, x1: b.x + 0.96, z1: b.z + 0.96 }))],
     });
     syncSettlement();
-    models.sync(state, now, (placed) => levelEra(levelOf(placed, now)));
+    // حالة كل مبنى تُحسب مرة لكل تحديث: للأضواء والدخان واللافتات / Each building's status is computed once per refresh: for lights, smoke and labels
+    const statuses = new Map(state.buildings.map((b) => [b.uid, buildingStatus(b, state, defs, now)]));
+    const operating = (b: { uid: string }) => statuses.get(b.uid)?.kind === 'operating';
+    // البيت المسكون والمنشأة العاملة وحدهما يضيئان ليلًا / Only inhabited homes and working facilities are lit at night
+    models.sync(state, now, (placed) => levelEra(levelOf(placed, now)), (placed) => (byId.get(placed.buildingId)?.housing ? (placed.residents ?? 1) > 0 : operating(placed)));
     villageWall.sync(state, now, governmentLevel(defs, state).wallStyle);
     roads.sync(state, now);
-    walls.sync(state, now, canalNetwork(state, defs, now).edges);
+    waterways.sync(state, now, canalNetwork(state, defs, now).edges);
     animals.sync(state, defs, now);
-    traffic.sync(roads.edgesByStyle(state).get('paved-road') ?? new Set(), state.population);
-    borders.show(state.territory);
+    carts.sync(state.roads.map((r) => r.edge), state.population);
+    lightPools.sync(nightPools(state, now));
+    smoke.sync(models.hearths(state, operating), game.camera.camera.target);
+    showBorders();
     game.camera.setArea(territoryArea(state.territory));
-    grid.showTiles(state.territory);
+    showGrid();
 
     // لافتات: مبنى الحكم، والمكامن المكتشفة، وعدّاد ما يُبنى، وتحذير المتوقف
     // Labels: the government building, discovered deposits, construction timers, stopped warnings
@@ -784,7 +951,7 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     seenFound = found.length;
     for (const b of state.buildings) {
       const def = byId.get(b.buildingId);
-      const status = buildingStatus(b, state, defs, now);
+      const status = statuses.get(b.uid)!;
       if (status.kind === 'constructing') {
         keep.add(`c-${b.uid}`);
         labels.set(`c-${b.uid}`, `${def?.name ?? ''} · ${formatDuration(Math.ceil((b.completesAt - now) / 1000))}`, labelAbove(b.x, b.z, 1.2), 'pin-build');
@@ -820,7 +987,7 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
         const d = Math.max(Math.abs(x - settlementTile.x), Math.abs(z - settlementTile.z));
         return forest && !owned.has(tileKey(x, z)) && d > inner && d <= inner + defs.world.frontierDepth;
       };
-      game.people.sync(state, defs, now, focus, woods);
+      game.people.sync(state, defs, now, focus, roadLayout, woods);
       // الخريطة المصغرة من البيانات: المكامن بلون موردها، والمباني بلون فاتح / The minimap from data: deposits in their resource's colour, buildings light
       const woodTiles = new Set(world.deposits.filter((d) => d.resourceId === 'wood').flatMap((d) => d.tiles));
       const resourceColor = (id: string) => defs.resources.find((r) => r.id === id)?.color ?? '#999';

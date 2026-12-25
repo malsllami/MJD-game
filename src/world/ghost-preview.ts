@@ -35,7 +35,7 @@ export class GhostPreview {
 
   /** معاينة القطع على المربع؛ لا يُعاد إنشاؤها إن لم يتغير شيء / Preview the parts on a tile; not rebuilt if nothing changed */
   show(look: Look, tile: { x: number; z: number }, tone: GhostTone, yaw = 0): void {
-    const paths = (Array.isArray(look) ? look : look.pieces).map((p) => p.path).join(',');
+    const paths = look.pieces.map((p) => p.path).join(',');
     const key = `${tile.x},${tile.z}|${tone}|${yaw}|${paths}`;
     if (key === this.key) return;
     this.hide();

@@ -4,7 +4,7 @@
 // الاستخدام / Usage:
 //   node tools/import-assets.mjs --village <MegaKit glTF dir> --nature <Nature MegaKit glTF dir> \
 //     --people <UAL2_Standard.glb> --characters <Universal Base Characters dir> --outfits <Modular Character Outfits dir> \
-//     --animals <Farm Animals OBJ dir> --ground 1 --grass-variants 1 --paving 1
+//     --animals <Farm Animals OBJ dir> --ground 1 --grass-variants 1 --paving 1 --sand 1
 // المصادر (CC0) / Sources (CC0): Quaternius Medieval Village MegaKit, Stylized Nature MegaKit, Universal Animation Library 2,
 // (opengameart.org)، و Universal Base Characters و Modular Character Outfits - Fantasy (quaternius.itch.io)، وخامات الأرض من Poly Haven / and ground textures from Poly Haven.
 
@@ -62,6 +62,12 @@ const SAND_TINT = '#c9a46a';
 /** بلاط حجري لساحة مجمع الحكم من Poly Haven / Stone paving for the government compound from Poly Haven */
 const PAVING = 'cobblestone_floor_01';
 const GRASS_VARIANTS = { dry: { saturation: 0.62, hue: -14, brightness: 1.02 }, lush: { saturation: 1.05, hue: 6, brightness: 0.72 } };
+
+/**
+ * أرض الواحة: رمل كثيف من Poly Haven يُدفّأ لونه، وبديل أدكن منه يكسر التكرار، ودروب مدكوكة من خامة التراب نفسها
+ * Oasis ground: Poly Haven dense sand in a warmer tone, a darker variant to break repetition, and packed tracks from the same dirt texture
+ */
+const SAND = { id: 'dense_sand', tint: '#dcb98a', dry: { saturation: 1.05, hue: -6, brightness: 0.84 }, track: { saturation: 0.92, hue: -5, brightness: 0.86 } };
 
 /** أقصى ضلع لكل نوع خامة / Max side per texture kind */
 const sideFor = (name) => (/normal|_nor|orm|rough/i.test(name) ? 512 : 1024);
@@ -375,6 +381,26 @@ async function importPaving() {
   console.log('paving:', PAVING);
 }
 
+/** رمل الواحة وبديله الأدكن ودروبه / The oasis sand, its darker variant and its tracks */
+async function importSand() {
+  const out = join(OUT, 'textures', 'ground');
+  const files = await (await fetch(`https://api.polyhaven.com/files/${SAND.id}`)).json();
+  const raw = Buffer.from(await (await fetch(files.Diffuse['1k'].jpg.url)).arrayBuffer());
+  // كل خطوة على حدة لأن sharp يرتب العمليات بترتيبه لا بترتيب الكود؛ والسطوع يُضبط حول متوسط ثابت
+  // One step at a time, since sharp runs operations in its own order, not the code's; brightness is set around a fixed mean
+  const grey = await sharp(raw).resize(1024).greyscale().png().toBuffer();
+  const { mean, stdev } = (await sharp(grey).stats()).channels[0];
+  const gain = 13 / stdev;
+  const flat = await sharp(grey).linear(gain, 186 - mean * gain).png().toBuffer();
+  const sand = await sharp(flat).toColourspace('srgb').tint(SAND.tint).png().toBuffer();
+  const save = (image, name) => image.jpeg({ quality: 82, mozjpeg: true }).toFile(join(out, `${name}_color.jpg`));
+  await save(sharp(sand), 'sand');
+  // ربع دورة حتى لا يتطابق نقش البديل مع الأصل / A quarter turn so the variant's pattern does not line up with the original
+  await save(sharp(sand).rotate(90).modulate(SAND.dry), 'sand_dry');
+  await save(sharp(join(out, 'dirt_color.jpg')).modulate(SAND.track), 'track');
+  console.log('sand:', SAND.id);
+}
+
 /** بدائل العشب من خامة العشب المستوردة / Grass variants from the imported grass texture */
 async function importGrassVariants() {
   const dir = join(OUT, 'textures', 'ground');
@@ -399,6 +425,7 @@ if (args.characters) await importCharacters(args.characters, args.outfits);
 if (args.ground) await importGround();
 if (args.ground || args['grass-variants']) await importGrassVariants();
 if (args.ground || args.paving) await importPaving();
+if (args.ground || args.sand) await importSand();
 if (args.animals) {
   mkdirSync(join(OUT, 'models', 'animals'), { recursive: true });
   for (const name of ANIMALS) writeFileSync(join(OUT, 'models', 'animals', `${name}.glb`), await obj2gltf(join(args.animals, `${name}.obj`), { binary: true }));
