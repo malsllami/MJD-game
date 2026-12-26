@@ -11,6 +11,7 @@ import {
   buildingAt, buildingStatus, checkMove, checkPlacement, cornerPath, costShare, depositAt, edgeTiles, housingCapacity, isRoad,
   autoRoadPath, capacityAt, edgeCorners, isSettlementTile, isUnderConstruction, isWall, netRates, placeWallPath, wallAt, nextStage, pathEdges, placeRoadPath, roadAt, stageById, surveyCost, tileKey, annexCost, knownDeposits, isTorch, movePercent, PAVING_MODELS, checkTorch, torchNear, torchPoint, wallLine, innerWalls,
   hubCorners,
+  foundingPlace,
 } from '../core/economy';
 import { fixedReason, onCentreSite, sameKind, type GroupMove } from '../core/group-move';
 import { gateSpots, marketGateEdges, SIDE_NAMES, wholeGates } from '../core/main-gates';
@@ -31,6 +32,7 @@ import { icon } from '../ui/icons';
 import { MinistriesPanel } from '../ui/ministries-panel';
 import { Minimap } from '../ui/minimap';
 import { RadialMenu, type RadialContent } from '../ui/radial-menu';
+import { liftCover } from '../ui/start-cover';
 import { Toast } from '../ui/toast';
 import { ToolDrawer } from '../ui/tool-drawer';
 import { BuildingPanel } from '../ui/building-panel';
@@ -40,7 +42,7 @@ import { BuildingModels, partsFor } from '../world/building-models';
 import type { DragPoint, GameScene } from '../world/game-scene';
 import { GhostPreview } from '../world/ghost-preview';
 import { GridLines } from '../world/grid-lines';
-import { reserveAt } from '../core/city-centre';
+import { compoundAt, reserveAt } from '../core/city-centre';
 import { GateMarker } from '../world/gate-marker';
 import { RoadNetwork } from '../world/road-network';
 import { falajEdges, Waterways } from '../world/waterways';
@@ -279,6 +281,7 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
         showGroup();
       },
       clearCentre: () => clearCentre(),
+      moveCentre: () => previewCentreMove(),
       centre: () => ({ suggested: session.suggestedCentre(), reserved: !!session.state.centreSite, occupied: onCentreSite(session.state, defs).movable.length }),
       previewCentre: () => previewCentre(),
       releaseCentre: () => {
@@ -331,16 +334,17 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
   const costText = (cost: Record<string, number>) => Object.entries(cost).map(([id, n]) => `${formatNumber(n)} ${resourceName(id)}`).join('، ');
 
   // ===== مبنى الحكم: أول مبنى في القرية، يكبر مع كل مرحلة / Government building: the village's first building, growing each stage =====
-  const settlementTile = tileAt(session.state.settlement.x, session.state.settlement.z);
+  let settlementTile = tileAt(session.state.settlement.x, session.state.settlement.z);
   let settlement: { root: TransformNode; meshes: AbstractMesh[] } | null = null;
   let settlementKey = '';
   const compoundTiles = 2 * (session.state.settlement.radius ?? 0) + 1;
   function syncSettlement(): void {
     const { stage } = session.state;
     const level = governmentLevelOf(defs, session.state);
-    const key = `${stage}|${level}`;
+    const key = `${stage}|${level}|${settlementTile.x},${settlementTile.z}`;
     if (key === settlementKey) return;
-    const announce = settlementKey ? (settlementKey.split('|')[0] === stage ? 'level' : 'stage') : '';
+    const [oldStage, oldLevel] = settlementKey.split('|');
+    const announce = !settlementKey ? '' : oldStage !== stage ? 'stage' : Number(oldLevel) !== level ? 'level' : '';
     settlementKey = key;
     const look = compoundLook(level, ['transitional', 'modern'].includes(levelEra(level)), compoundTiles, stageById(defs, stage).order);
     void createSettlementModel(game.library, game.scene, game.tileAnchor(settlementTile), world.settings.tileSize, look, game.shadows).then((next) => {
@@ -363,12 +367,9 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
 
   // مربعات مجمع الحكم، وبلاطه وحدائقه على الأرض (بإحداثيات المربعات؛ المجمع مدار نصف دورة)
   // The compound's tiles, and its paving and gardens on the ground (in tile coordinates; the compound is turned half a turn)
-  const compoundKeys: string[] = [];
-  {
-    const r = session.state.settlement.radius ?? 0;
-    for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) compoundKeys.push(tileKey(settlementTile.x + dx, settlementTile.z + dz));
-  }
-  const compoundGround = (() => {
+  const compoundRadius = session.state.settlement.radius ?? 0;
+  let compoundKeys = compoundAt(settlementTile, compoundRadius);
+  const groundOfCompound = (): { paving?: { x0: number; z0: number; x1: number; z1: number }[] } => {
     if (compoundTiles <= 1) return {};
     const cx = settlementTile.x + 0.5;
     const cz = settlementTile.z + 0.5;
@@ -379,12 +380,24 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     // ممر مرصوف من مدخل السور إلى الطريق الرئيسي / A paved path from the wall's entrance out to the main road
     const gate = cx - COMPOUND_ENTRANCE_X / TILE_METRES;
     return { paving: [flip(compoundPlaza((compoundTiles * TILE_METRES) / 2)), { x0: gate - 0.14, z0: cz - half - 0.12, x1: gate + 0.14, z1: cz - half }] };
-  })();
+  };
+  let compoundGround = groundOfCompound();
 
   // الساحة أمام المجمع: المربعات الثلاثة التي يصب فيها الشارع الرئيسي، ترابية في القرية ومرصوفة في البلدة
   // The square before the compound: the three tiles the main street opens into, dirt in the village and paved in the town
-  const front = settlementTile.z - Math.floor(compoundTiles / 2);
-  const squareKeys = compoundTiles > 1 ? [-1, 0, 1].map((dx) => tileKey(settlementTile.x + dx, front - 1)) : [];
+  let front = settlementTile.z - Math.floor(compoundTiles / 2);
+  const squareOfCompound = () => (compoundTiles > 1 ? [-1, 0, 1].map((dx) => tileKey(settlementTile.x + dx, front - 1)) : []);
+  let squareKeys = squareOfCompound();
+  /** يتبع المشهد القصر إلى موضعه: مجسمه وأرضه وساحته / The scene follows the palace to its place: its model, ground and square */
+  function followCentre(): void {
+    const { x, z } = session.state.settlement;
+    if (x === settlementTile.x && z === settlementTile.z) return;
+    settlementTile = tileAt(x, z);
+    front = z - Math.floor(compoundTiles / 2);
+    compoundKeys = compoundAt(settlementTile, compoundRadius);
+    compoundGround = groundOfCompound();
+    squareKeys = squareOfCompound();
+  }
   const forecourt = (level: number) => (compoundTiles > 1 ? { square: { x0: settlementTile.x - (level < GROWN_LEVEL ? 0.6 : 0.95), x1: settlementTile.x + (level < GROWN_LEVEL ? 1.6 : 1.95), z0: front - 0.95, z1: front + 0.1 } } : {});
   const pavedForecourt = (level: number) => (compoundTiles > 1 && ['transitional', 'modern'].includes(levelEra(level)) ? [{ x0: settlementTile.x - 0.7, x1: settlementTile.x + 1.7, z0: front - 0.8, z1: front }] : []);
 
@@ -848,6 +861,38 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     confirmMoves('إخلاء موقع المركز', () => session.planClearing(Date.now()), 'الأصفر ينتقل إلى الأخضر، والرمادي يبقى مكانه. لا يتغير شيء قبل التأكيد');
   }
 
+  /** نقل المركز على الأرض قبل تأكيده: القصر والبوابة والطرق الجديدة، وما يُزال، والمباني الإدارية / Moving the centre, shown before confirming: the palace, the gate, the new roads, what goes, and the offices */
+  function previewCentreMove(): void {
+    const { centreSite } = session.state;
+    if (!centreSite) return;
+    closeSelection();
+    setMode({ kind: 'idle' });
+    const plan = session.planCentreMove(Date.now());
+    planning = true;
+    centreFills.core.show(compoundAt(centreSite, compoundRadius));
+    openSites.show(plan.moves.map((m) => tileKey(m.to.x, m.to.z)));
+    gateMarker.show(plan.gate, true);
+    roadPreview.showEdges(plan.roadsAdded);
+    planLabels = [{ name: governmentName, ...centreSite }, ...plan.moves.map((m) => ({ name: m.name, ...m.to }))];
+    const at = game.tileAnchor(tileAt(centreSite.x, centreSite.z));
+    game.camera.focus(at.x, at.z);
+    const detail = [
+      costText(plan.cost) || 'مجانًا',
+      plan.gate.length ? 'تنتقل البوابة وسوقها' : 'تبقى البوابة مكانها',
+      plan.moves.length ? `ينتقل ${formatNumber(plan.moves.length)} مبنى إداري` : '',
+      `${formatNumber(plan.roadsAdded.length)} قطعة طريق جديدة`,
+      plan.roadsRemoved.length ? `تُزال ${formatNumber(plan.roadsRemoved.length)} قطعة قديمة` : '',
+    ].filter(Boolean).join(' · ');
+    const stuck = plan.stuck.length ? `يبقى مكانه: ${plan.stuck.map((s) => `${s.name} (${s.reason})`).join('، ')}` : '';
+    confirm.show(null, `نقل ${governmentName} إلى المركز الجديد`, plan.ok ? detail : plan.reason, plan.ok, () => {
+      const result = session.applyMoves(() => session.planCentreMove(Date.now()));
+      toast.show(result.ok ? `انتقل ${governmentName} إلى وسط المدينة الجديد` : result.reason, 5000);
+      setMode({ kind: 'idle' });
+      refresh(true);
+    }, () => setMode({ kind: 'idle' }), 'بيوت السكان والمزارع والمناجم لا تتحرك. لا يتغير شيء قبل التأكيد', stuck);
+    refresh(true);
+  }
+
   /** المركز المقترح على الأرض قبل حجزه؛ الحجز يمنع البناء فيه ولا ينقل شيئًا / The suggested centre on the ground before reserving it; reserving bars building there and moves nothing */
   function previewCentre(): void {
     const plan = session.suggestedCentre();
@@ -864,7 +909,7 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
       session.reserveCentre(plan.site);
       setMode({ kind: 'idle' });
       const occupied = onCentreSite(session.state, defs).movable.length;
-      toast.show('حُجز الموقع. تجده في مبنى الحكم', 7000, occupied ? { label: 'أخلِ الموقع', run: clearCentre } : undefined);
+      toast.show('حُجز الموقع. تجده في مبنى الحكم', 7000, occupied ? { label: 'أخلِ الموقع', run: clearCentre } : { label: 'انقل المركز', run: previewCentreMove });
       refresh(true);
     }, () => setMode({ kind: 'idle' }), 'الأحمر لمبنى الحكم والأصفر لساحته وطرقه. الحجز يمنع البناء فيه ولا ينقل شيئًا');
   }
@@ -1235,18 +1280,22 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     const now = Date.now();
     session.tick(now);
     const state = session.state;
+    followCentre();
     // الأرض تُسوّى تحت المباني، والطبيعة تُزال منها ومن جوانب الطرق / Level under buildings; clear nature there and beside roads
     const built = [...compoundKeys, ...state.buildings.map((b) => tileKey(b.x, b.z))];
     game.surface.level(built);
     const cleared = new Set(built);
     for (const r of state.roads) for (const [x, z] of edgeTiles(r.edge)) cleared.add(tileKey(x, z));
     // ما قُطع من الغابة المحيطة يصبح أرضًا مفتوحة / What was cleared of the surrounding forest becomes open land
+    const founded = foundingPlace(state);
     if (forest) {
       for (const k of state.territory) {
         const [x, z] = k.split(',').map(Number);
-        if (Math.max(Math.abs(x - settlementTile.x), Math.abs(z - settlementTile.z)) > firstRadius) cleared.add(k);
+        if (Math.max(Math.abs(x - founded.x), Math.abs(z - founded.z)) > firstRadius) cleared.add(k);
       }
     }
+    // موضع القصر الأول يبقى ساحة مفتوحة، فلا ينبت فيه نخيل / The palace's first place stays open ground, with no palms growing on it
+    if (state.origin) for (const k of compoundAt(state.origin, compoundRadius)) cleared.add(k);
     roadLayout.sync(state, new Set(state.walls.filter((w) => isRampart(byId.get(w.buildingId))).map((w) => w.edge)));
     const gates = gateApproaches(state);
     placeMarket(state, gates);
@@ -1377,8 +1426,9 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
       // الغابة المحيطة خارج الحدود يقصدها الحطابون / The surrounding forest past the border is where woodcutters go
       const owned = new Set(state.territory);
       const inner = firstRadius + defs.world.frontierGap;
+      const founded = foundingPlace(state);
       const woods = (x: number, z: number) => {
-        const d = Math.max(Math.abs(x - settlementTile.x), Math.abs(z - settlementTile.z));
+        const d = Math.max(Math.abs(x - founded.x), Math.abs(z - founded.z));
         return forest && !owned.has(tileKey(x, z)) && d > inner && d <= inner + defs.world.frontierDepth;
       };
       cityDay.sync(state, now);
@@ -1445,7 +1495,8 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
   game.camera.focus(gateAt ? (start.x + gateAt.x) / 2 : start.x, gateAt ? (start.z + gateAt.z) / 2 : start.z);
   game.camera.camera.radius = APP_CONFIG.camera.startRadiusTiles * world.settings.tileSize;
   refresh(true);
-  announceStart();
+  // الغطاء يُرفع بعد رسم القصر والمباني والنخيل بخاماتها، ثم تظهر رسالة البداية / The cover lifts once the palace, buildings and palms are drawn with their textures, and only then the start message shows
+  void liftCover(() => !!settlement && game.nature.ready && !game.library.busy && game.scene.isReady()).then(announceStart);
 
   /** رسالة البداية / Start message */
   function announceStart(): void {

@@ -3,6 +3,7 @@
 
 import {
   checkRoadEdge, checkWallEdge, costShare, edgeCorners, isRoad, missingResources, pay, tileKey, wallAt,
+  foundingPlace,
 } from './economy';
 import { canalNetwork, isCanal } from './irrigation';
 import { enclosedTiles } from './outskirts';
@@ -167,7 +168,7 @@ export function moveLine(state: GameState, defs: GameDefinitions, world: World, 
 /** أرض القرية: كل الدولة عدا أرض العمل وما أمام البوابة / The village's land: the whole nation except the working land and what lies before the gate */
 export function villageTiles(state: GameState, defs: GameDefinitions): string[] {
   const outskirts = new Set(state.outskirts);
-  const front = state.settlement.z - defs.stages[0].territoryRadius;
+  const front = foundingPlace(state).z - defs.stages[0].territoryRadius;
   return state.territory.filter((k) => !outskirts.has(k) && (!state.outskirts || Number(k.split(',')[1]) >= front));
 }
 

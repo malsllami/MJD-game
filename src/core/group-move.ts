@@ -39,7 +39,7 @@ export const sameKind = (state: GameState, uid: string): PlacedBuilding[] => {
 const near = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
 
 /** ينقل المباني إلى أقرب المواقع المناسبة من هدف كل منها؛ يعيد الحالة وما تعذر / Moves buildings to the suitable places nearest each one's target; returns the state and what could not go */
-function relocate(state: GameState, defs: GameDefinitions, world: World, group: readonly PlacedBuilding[], targetOf: (b: PlacedBuilding) => Point, barred: ReadonlySet<string>, now: number): Omit<GroupMove, 'ok' | 'reason'> {
+export function relocate(state: GameState, defs: GameDefinitions, world: World, group: readonly PlacedBuilding[], targetOf: (b: PlacedBuilding) => Point, barred: ReadonlySet<string>, now: number): Omit<GroupMove, 'ok' | 'reason'> {
   const byId = new Map(defs.buildings.map((b) => [b.id, b]));
   const percent = movePercent(defs, state, now);
   const going = new Set(group.map((b) => b.uid));

@@ -5,12 +5,12 @@ import { connectedRoads, edgeBetween, edgeCorners, isRoad, roadAt, roadPassage, 
 import { reachedBuildings } from './wall-road';
 import type { BuildingDef, GameDefinitions, GameState, PlacedRoad, World } from './types';
 
-const GATE = 'gate:';
+export const GATE = 'gate:';
 const STEPS = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
 const cornersOf = (edge: string): string[] => edgeCorners(edge).map(([x, z]) => tileKey(x, z));
 
 /** زوايا البوابة وما يليها نحو المركز، حيث يصلها الطريق عبر ممر السور / A gate's corners and the ones past them toward the centre, where the road meets it across the wall's strip */
-function gateCorners(state: GameState, edge: string): string[] {
+export function gateCorners(state: GameState, edge: string): string[] {
   const inward = (at: number, centre: number) => (at > centre ? -1 : 1);
   return edgeCorners(edge).flatMap(([x, z]) => [tileKey(x, z), edge[0] === 'h' ? tileKey(x, z + inward(z, state.settlement.z)) : tileKey(x + inward(x, state.settlement.x), z)]);
 }

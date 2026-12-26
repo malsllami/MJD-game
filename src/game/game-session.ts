@@ -17,6 +17,7 @@ import { moveLine, moveWallToBorder, type LinePlan } from '../core/line-move';
 import { guardRoads } from '../core/road-guard';
 import { suggestCentre, type CentrePlan } from '../core/city-centre';
 import { planClearing, planGroupMove, type GroupMove } from '../core/group-move';
+import { planCentreMove, type CentreMove } from '../core/move-centre';
 import { closeGate, planGate, wholeGates, type GatePlan } from '../core/main-gates';
 import { layWallRoad } from '../core/wall-road';
 import { isRampart, spaceOldWall } from '../core/wall-spacing';
@@ -191,6 +192,12 @@ export class GameSession {
   planClearing(now: number): GroupMove {
     this.tick(now);
     return planClearing(this.current, this.defs, this.world, now);
+  }
+
+  /** خطة نقل المركز كاملة، بلا تغيير شيء / The whole centre move's plan, changing nothing */
+  planCentreMove(now: number): CentreMove {
+    this.tick(now);
+    return planCentreMove(this.current, this.defs, this.world, now, this.pieceIds(now));
   }
 
   /** اعتماد خطة نقل مبانٍ بعد حسابها من جديد على الحالة الآن / Approve a building move plan, worked out again on the present state */

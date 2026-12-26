@@ -121,14 +121,22 @@ const jointsOf = (o: Opening, centre: Spot): string[] => {
   return [tileKey(c.x, c.z), o.horizontal ? tileKey(c.x, c.z + inward) : tileKey(c.x + inward, c.z)];
 };
 
-/** أفضل محور من مجمع الحكم إلى البوابة، قائمه وجديده؛ null إن لم يوجد مسار / The best axis from the compound to the gate, standing and new; null when there is no way */
+/** مدخل القصر الوحيد: وسط واجهته الجنوبية / The palace's only way in: the middle of its south front */
+export const palaceDoor = (state: GameState): string => tileKey(state.settlement.x, state.settlement.z - (state.settlement.radius ?? 0));
+
+/** أفضل محور من مجمع الحكم إلى البوابة، قائمه وجديده؛ null إن لم يوجد مسار. بوابة الجنوب يبدأ محورها من مدخل القصر إن أمكن / The best axis from the compound to the gate, standing and new; null when there is no way. A south gate's starts at the palace's door when it can */
 export function gateAxis(state: GameState, defs: GameDefinitions, world: World, gate: Opening): string[] | null {
+  const hub = hubCorners(state);
+  return (sideOf(gate, state.settlement) === 'south' ? axisFrom([palaceDoor(state)], state, defs, world, gate) : null) ?? axisFrom(hub, state, defs, world, gate);
+}
+
+function axisFrom(starts: readonly string[], state: GameState, defs: GameDefinitions, world: World, gate: Opening): string[] | null {
   const road = defs.buildings.find((b) => isRoad(b) && b.stage === defs.stages[0].id);
   if (!road) return null;
   const { allowed, walled } = roadPassage(defs, world, state, road);
   const goals = new Set(jointsOf(gate, state.settlement));
   type Node = { corner: string; dir: number; cost: number; prev: Node | null; edge: string };
-  const open: Node[] = [...hubCorners(state)].map((corner) => ({ corner, dir: -1, cost: 0, prev: null, edge: '' }));
+  const open: Node[] = starts.map((corner) => ({ corner, dir: -1, cost: 0, prev: null, edge: '' }));
   const best = new Map<string, number>();
   while (open.length) {
     let at = 0;

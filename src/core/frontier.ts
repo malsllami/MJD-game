@@ -6,6 +6,7 @@
 
 import {
   annexCost, capacityAt, discoverNearTerritory, edgeTiles, isUnderConstruction, missingResources, pay, tileKey, type Check,
+  foundingPlace,
 } from './economy';
 import { governmentLevel, governmentLevelOf, isUpgrading } from './levels';
 import { addCapped } from './workforce';
@@ -31,8 +32,8 @@ export function activeWorks(state: GameState, now: number): number {
 export function clearingParcel(defs: GameDefinitions, world: World, state: GameState, tile: { x: number; z: number }): Tile[] {
   const size = Math.max(1, defs.world.annexBlockSize);
   const water = new Set(defs.terrain.filter((t) => t.isWater).map((t) => t.id));
-  const ox = state.settlement.x - (state.settlement.radius ?? 0);
-  const oz = state.settlement.z - (state.settlement.radius ?? 0);
+  const ox = foundingPlace(state).x - (state.settlement.radius ?? 0);
+  const oz = foundingPlace(state).z - (state.settlement.radius ?? 0);
   const x0 = ox + Math.floor((tile.x - ox) / size) * size;
   const z0 = oz + Math.floor((tile.z - oz) / size) * size;
   const out: Tile[] = [];

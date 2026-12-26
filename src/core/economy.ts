@@ -689,6 +689,9 @@ export function isSettlementTile(state: GameState, x: number, z: number): boolea
   return Math.abs(state.settlement.x - x) <= r && Math.abs(state.settlement.z - z) <= r;
 }
 
+/** موضع التأسيس الذي تُقاس منه شبكة الأرض وحدود القرية الأولى، ولو نُقل القصر / The founding place the land's grid and the first village's borders are measured from, even once the palace has moved */
+export const foundingPlace = (state: Pick<GameState, 'settlement' | 'origin'>): { x: number; z: number } => state.origin ?? state.settlement;
+
 /** ما يُحجز حول المجمع: صف من كل جهة، وصف إضافي أمامه / Reserved around the compound: a row on every side and one more before it */
 export const CENTRE_AROUND = 1;
 export const CENTRE_FRONT = 1;

@@ -438,6 +438,8 @@ export interface GameState {
   clearedByPool?: Record<string, number>;
   /** موضع محجوز لمركز المدينة الجديد حتى يُنقل إليه (يغيب إن لم يُحجز) / A site reserved for the city's new centre until it moves there (absent when none is) */
   centreSite?: { x: number; z: number };
+  /** موضع القصر عند التأسيس، يُحفظ حين يُنقل لأول مرة؛ منه تُقاس شبكة قطع الغابة (يغيب ما دام في مكانه) / The palace's founding place, kept the first time it moves; the forest parcel grid is measured from it (absent while it has not moved) */
+  origin?: { x: number; z: number };
   /** آبار القرية الدائمة من العالم، تُنسخ عند التأسيس فيعمل الري بلا العالم (تغيب في حفظ أقدم) / The village's lasting wells from the world, copied at founding so irrigation works without the world (absent in older saves) */
   springs?: string[];
   /** البرك الطبيعية التي صارت داخل أرض الدولة، تُحدَّث مع الزمن (تغيب في حفظ أقدم وتُملأ عند فتحه) / Natural ponds now on the nation's land, kept up to date with time (absent in older saves and filled on opening) */

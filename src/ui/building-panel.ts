@@ -37,6 +37,8 @@ export interface PanelActions {
   /** المركز الجديد: المقترح والمحجوز، ومعاينته على الأرض، وإلغاء حجزه / The new centre: suggested and reserved, its preview on the ground, and dropping the reservation */
   centre(): { suggested: CentrePlan | null; reserved: boolean; occupied: number };
   clearCentre(): void;
+  /** معاينة نقل القصر وما يتبعه إلى الموقع المحجوز / Preview moving the palace and what follows it to the reserved site */
+  moveCentre(): void;
   previewCentre(): void;
   releaseCentre(): void;
   move(uid: string): void;
@@ -258,7 +260,7 @@ export class BuildingPanel {
     const { suggested, reserved, occupied } = this.actions.centre();
     if (!suggested && !reserved) return '';
     const text = reserved ? `موقع المركز الجديد محجوز، ولا يُبنى فيه شيء. ${occupied ? `يشغله ${formatNumber(occupied)} مبنى` : 'الموقع خالٍ'}` : `وسط المدينة صار أبعد من مبنى الحكم بنحو ${formatNumber(Math.round(suggested!.away))} مربعات`;
-    return `<h3>مركز المدينة</h3><p class="panel-note">${esc(text)}</p><div class="bp-pair">${suggested ? '<button type="button" class="text-btn" data-centre="show">راجع الموقع المقترح</button>' : ''}${reserved && occupied ? '<button type="button" class="text-btn ok" data-centre="clear">أخلِ الموقع</button>' : ''}${reserved ? '<button type="button" class="text-btn" data-centre="release">إلغاء الحجز</button>' : ''}</div>`;
+    return `<h3>مركز المدينة</h3><p class="panel-note">${esc(text)}</p><div class="bp-pair">${suggested ? '<button type="button" class="text-btn" data-centre="show">راجع الموقع المقترح</button>' : ''}${reserved && occupied ? '<button type="button" class="text-btn ok" data-centre="clear">أخلِ الموقع</button>' : ''}${reserved && !occupied ? '<button type="button" class="text-btn ok" data-centre="move">انقل المركز</button>' : ''}${reserved ? '<button type="button" class="text-btn" data-centre="release">إلغاء الحجز</button>' : ''}</div>`;
   }
 
   /** شروط الترقية / Upgrade conditions */
@@ -436,6 +438,10 @@ export class BuildingPanel {
     if (centre === 'clear') {
       this.close();
       return this.actions.clearCentre();
+    }
+    if (centre === 'move') {
+      this.close();
+      return this.actions.moveCentre();
     }
     if (centre === 'release') {
       this.actions.releaseCentre();
