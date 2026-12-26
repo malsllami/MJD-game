@@ -286,6 +286,10 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
         if (result.ok) refresh(true);
         return result;
       },
+      show: (x, z) => {
+        const at = game.tileAnchor({ x, z });
+        game.camera.focus(at.x, at.z);
+      },
       release: (profession) => {
         session.releaseTrained(profession, Date.now());
         refresh(true);

@@ -100,6 +100,7 @@ const FOREST_FRONTIER = {
   schoolTrainingPercent: 50,
   buildingUnlocks: 'guards_house:3, soldiers_house:5, barracks:5, mosque:2, school:3',
   barracksBuilding: 'barracks',
+  commandBuilding: 'military_command',
   guardsHouse: 'guards_house',
   mosqueBuilding: 'mosque',
   prayerTimes: '5:37, 12:23, 15:28, 17:49, 19:19',

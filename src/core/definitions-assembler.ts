@@ -135,6 +135,7 @@ const BACKWARD_COMPATIBLE: Partial<WorldSettings> = {
   // الجيش يعمل حين تصل أنواع جنوده من الشيت / The army works once its soldier types arrive from the sheet
   buildingUnlocks: {},
   barracksBuilding: '',
+  commandBuilding: '',
   guardsHouse: '',
   mosqueBuilding: '',
   prayerTimes: [],

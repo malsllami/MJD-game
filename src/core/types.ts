@@ -107,6 +107,8 @@ export interface WorldSettings {
   buildingUnlocks: Record<string, number>;
   /** مبنى الثكنة، وسكن الحراس الذي أسرّته لهم وحدهم / The barracks, and the guards' house whose beds are theirs alone */
   barracksBuilding: string;
+  /** مركز القيادة الذي يعرض توزيع الجيش ونقاط ضعف السور / The command centre showing the army's posting and the wall's weak points */
+  commandBuilding: string;
   guardsHouse: string;
   /** المسجد، ومواعيد الأذان بتوقيت اللعبة / The mosque, and the adhan's times in game hours */
   mosqueBuilding: string;

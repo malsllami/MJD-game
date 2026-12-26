@@ -102,6 +102,7 @@ const WORLD_SETTINGS = [
   // إضافة الجيش (addArmy) / Army addition
   { key: 'مستويات فتح المباني', field: 'buildingUnlocks', type: 'list', description: 'مستوى الحكم الذي يفتح المبنى بدل شرط المرحلة، بصيغة معرف المبنى:المستوى مفصولة بفاصلة' },
   { key: 'مبنى الثكنة', field: 'barracksBuilding', type: 'string', description: 'معرف المبنى الذي يُجنَّد فيه المشاة والرماة والخيالة' },
+  { key: 'مبنى مركز القيادة', field: 'commandBuilding', type: 'string', description: 'معرف المبنى الذي يعرض توزيع الجيش ونقاط الضعف في السور' },
   { key: 'مبنى سكن الحراس', field: 'guardsHouse', type: 'string', description: 'معرف المسكن الذي أسرّته للحراس وحدهم ويكفي لتجنيدهم' },
   { key: 'مبنى المسجد', field: 'mosqueBuilding', type: 'string', description: 'معرف المبنى الذي يُرفع منه الأذان ويجتمع عنده المصلون' },
   { key: 'مواعيد الأذان', field: 'prayerTimes', type: 'list', description: 'أوقات الصلوات بتوقيت اللعبة بنظام 24 ساعة مفصولة بفواصل، مثل 5:37' },

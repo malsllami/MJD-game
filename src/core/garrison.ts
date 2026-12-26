@@ -72,12 +72,13 @@ export function towerCorners(edges: readonly string[]): Spot[] {
 }
 
 /** مواضع الحراسة في المدينة الآن: البوابات الرئيسية وأبراج الزوايا؛ والسور الأول بلا أبراج / The city's guard posts now: main gates and corner towers; the first wall has none */
-export function postsIn(state: GameState, defs: GameDefinitions, now: number): { gates: number; corners: number } {
+export function postsIn(state: GameState, defs: GameDefinitions, now: number): { gates: number; corners: number; towers: Spot[] } {
   const walls = new Set(defs.buildings.filter((b) => b.model === 'wall').map((b) => b.id));
   const edges = state.walls.filter((w) => walls.has(w.buildingId) && w.completesAt <= now).map((w) => w.edge).sort();
   const gates = marketGateEdges(state, defs);
   const towered = (governmentLevel(defs, state).wallStyle ?? 'stakes') !== 'stakes';
-  return { gates: (cityGate(gates, state.settlement) ? 1 : 0) + otherGates(gates, state.settlement).length, corners: towered ? towerCorners(edges).length : 0 };
+  const towers = towered ? towerCorners(edges) : [];
+  return { gates: (cityGate(gates, state.settlement) ? 1 : 0) + otherGates(gates, state.settlement).length, corners: towers.length, towers };
 }
 
 // ===== الدوريات / Patrols =====

@@ -15,7 +15,8 @@ import { buildingUpgradeCost, checkBuildingUpgrade, upgradeRequirements } from '
 import type { BuildingDef, PlacedBuilding } from '../core/types';
 import { armyFood, armySize, checkRecruit } from '../core/army';
 import { checkVolunteer } from '../core/civil-guard';
-import { postingOf, postsIn } from '../core/garrison';
+import { weakPoints } from '../core/defence-report';
+import { postingOf, postsIn, type Posting } from '../core/garrison';
 import { checkTraining, isPublicHome, trainingSeconds } from '../core/training';
 import { formatDuration, formatNumber, parseNumber } from '../utils/format';
 import { esc } from '../utils/html';
@@ -42,6 +43,8 @@ export interface PanelActions {
   recruit(type: string): Check;
   /** متطوع جديد في الحراسة المدنية، أو إعادته إلى عمله / A new civil guard volunteer, or one returned to work */
   volunteer(change: 1 | -1): Check;
+  /** يعرض موضعًا على الخريطة / Shows a place on the map */
+  show(x: number, z: number): void;
   /** خطة نموذج تخطيط للعرض، ثم معاينته على الأرض / A layout model's plan for showing, then its preview on the ground */
   plan(layout: LayoutId): CityPlan;
   previewLayout(layout: LayoutId): void;
@@ -59,7 +62,7 @@ export interface PanelActions {
   demolish(uid: string): void;
 }
 
-type Kind = 'government' | 'army' | 'housing' | 'work' | 'development' | 'market' | 'storage';
+type Kind = 'government' | 'army' | 'command' | 'housing' | 'work' | 'development' | 'market' | 'storage';
 interface Tab {
   id: string;
   name: string;
@@ -131,6 +134,7 @@ export class BuildingPanel {
   private kindOf(def: BuildingDef): Kind {
     const { world } = this.context().defs;
     if (def.id === world.marketBuilding) return 'market';
+    if (def.id === world.commandBuilding) return 'command';
     if (def.id === world.developmentBuilding) return 'development';
     if (Object.keys(def.storage).length) return 'storage';
     if (def.housing > 0) return 'housing';
@@ -205,6 +209,8 @@ export class BuildingPanel {
           { id: 'upgrade', name: 'الترقية', body: () => this.upgradeTab(), lead: () => this.upgradeLead() },
           { id: 'army', name: 'الجيش', body: () => this.armyTab() },
         ];
+      case 'command':
+        return [{ id: 'command', name: 'القيادة', body: () => this.commandTab(placed!) }, { id: 'army', name: 'الجنود', body: () => this.armyTab() }, building];
       case 'army':
         return [{ id: 'army', name: 'الجنود', body: () => this.armyTab() }, building];
       case 'housing':
@@ -361,9 +367,8 @@ export class BuildingPanel {
     const situation = { labourers: tradesNow(state, defs, now)[defs.world.publicTrade] ?? 0, beds, barracks: hasBarracks(state, defs, now) };
     const name = (id: string) => defs.resources.find((r) => r.id === id)?.name ?? id;
     const reasons = new Set<string>();
-    const posts = postsIn(state, defs, now);
     const civil = civilGuardNow(state, defs, now);
-    const posting = postingOf(state, defs, posts.gates, posts.corners, civil.onDuty);
+    const posting = this.postingNow();
     const joining = checkVolunteer(state, posting.guardsNeeded, civil.free);
     const rows = defs.soldierTypes.map((t) => {
       const busy = (state.recruits ?? []).filter((r) => r.type === t.id && r.completesAt > now);
@@ -389,6 +394,34 @@ export class BuildingPanel {
         <div><dt>غذاؤهم في الدقيقة</dt><dd>${formatNumber(Math.round(armyFood(state, defs) * 10) / 10)}</dd></div>
       </dl>${hungry}${blocked}${table(['النوع', 'العدد', 'تجنيد'], rows)}${posted}
       <p class="panel-note">التجهيز يُدفع مرة واحدة بلا راتب. المجند عامل من المساكن العامة يترك المهن نهائيًا. العمال المتفرغون: ${formatNumber(situation.labourers)}.</p>`;
+  }
+
+  /** توزيع الجيش الآن، ومعه المتطوعون في نوبتهم / The army's posting now, with the volunteers on shift */
+  private postingNow(): Posting {
+    const { defs, state, now } = this.context();
+    const posts = postsIn(state, defs, now);
+    return postingOf(state, defs, posts.gates, posts.corners, civilGuardNow(state, defs, now).onDuty);
+  }
+
+  /** القيادة: أين يقف كل جندي، ثم نقاط ضعف السور وكل واحدة تُعرض على الخريطة / Command: where every soldier stands, then the wall's weak points, each shown on the map */
+  private commandTab(placed: PlacedBuilding): string {
+    const { defs, state, now } = this.context();
+    if (buildingStatus(placed, state, defs, now).kind !== 'operating') return `<div class="empty">${icon('shield')}<p>يظهر التقرير حين يعمل المركز. ${esc(this.statusOnly(placed))}</p></div>`;
+    const p = this.postingNow();
+    const weak = weakPoints(state, defs, p, now);
+    const rows = [
+      [`البوابات${p.civil ? `<br><small>منهم ${formatNumber(p.civil)} متطوعون</small>` : ''}`, formatNumber(p.guards + p.civil), formatNumber(p.guardsNeeded)],
+      ['الأبراج', formatNumber(p.archers), formatNumber(p.archersNeeded)],
+      ['الدوريات', formatNumber(p.patrols * 2), '—'],
+      ['الثكنة', formatNumber(p.reserve), '—'],
+    ];
+    const list = weak.length
+      ? `<h3>نقاط الضعف</h3>${table(['الموضع', 'النقص', 'الخريطة'], weak.map((w) => [esc(w.place), esc(w.lack), `<button type="button" class="chip" data-show="${w.at.x},${w.at.z}" aria-label="عرض ${esc(w.place)}">عرض</button>`]))}`
+      : '<p class="panel-note">السور مغلق، وكل بوابة وبرج عليه حراسته كاملة.</p>';
+    return `<dl class="stats">
+        <div><dt>عدد الجنود</dt><dd>${formatNumber(armySize(state))}</dd></div>
+        <div><dt>نقاط الضعف</dt><dd>${formatNumber(weak.length)}</dd></div>
+      </dl>${table(['الموقع', 'الموجود', 'المطلوب'], rows)}${list}`;
   }
 
   private workTab(def: BuildingDef, placed: PlacedBuilding): string {
@@ -537,6 +570,12 @@ export class BuildingPanel {
       const result = this.actions.volunteer(volunteer === '1' ? 1 : -1);
       this.message = result.ok ? '' : result.reason;
       return this.render(true);
+    }
+    const show = t.closest<HTMLElement>('[data-show]')?.dataset.show;
+    if (show) {
+      const [x, z] = show.split(',').map(Number);
+      this.close();
+      return this.actions.show(x, z);
     }
     const release = t.closest<HTMLButtonElement>('[data-release]')?.dataset.release;
     if (release) {
