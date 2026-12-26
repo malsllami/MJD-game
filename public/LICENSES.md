@@ -24,6 +24,7 @@ All assets used in the game are free under CC0 (public domain) and may be used c
 | `sounds/hammer.mp3` | Hammering_Wood — freesound.org/s/204946 | CC0 |
 | `sounds/saw.mp3` | Saw wood 3 — freesound.org/s/566040 | CC0 |
 | `sounds/gate.mp3` | Gate door drawbridge wooden creaky opens closes hinge — freesound.org/s/456763 | CC0 |
+| `sounds/adhan.mp3` | Call to prayer from the Prophet's Mosque, by ejaz215 — freesound.org/people/ejaz215/sounds/33937, commons.wikimedia.org/wiki/File:33937_ejaz215_call-to-prayer-from-the-prophet-s-mo.ogg. مقطع من أوله مع خفوت تدريجي / an excerpt with a fade-out | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
 
 مباني الواحة والطراز النجدي والنخيل والأسوار والماء مرسومة بكود اللعبة نفسه (`src/assets/oasis-*.ts`) وليست من مصدر خارجي.
 The oasis and Najdi buildings, palms, walls and water are drawn by the game's own code (`src/assets/oasis-*.ts`), not from an outside source.

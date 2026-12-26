@@ -103,6 +103,8 @@ const WORLD_SETTINGS = [
   { key: 'مستويات فتح المباني', field: 'buildingUnlocks', type: 'list', description: 'مستوى الحكم الذي يفتح المبنى بدل شرط المرحلة، بصيغة معرف المبنى:المستوى مفصولة بفاصلة' },
   { key: 'مبنى الثكنة', field: 'barracksBuilding', type: 'string', description: 'معرف المبنى الذي يُجنَّد فيه المشاة والرماة والخيالة' },
   { key: 'مبنى سكن الحراس', field: 'guardsHouse', type: 'string', description: 'معرف المسكن الذي أسرّته للحراس وحدهم ويكفي لتجنيدهم' },
+  { key: 'مبنى المسجد', field: 'mosqueBuilding', type: 'string', description: 'معرف المبنى الذي يُرفع منه الأذان ويجتمع عنده المصلون' },
+  { key: 'مواعيد الأذان', field: 'prayerTimes', type: 'list', description: 'أوقات الصلوات بتوقيت اللعبة بنظام 24 ساعة مفصولة بفواصل، مثل 5:37' },
   { key: 'دقائق الجوع لنزول الرتبة', field: 'demotionMinutes', type: 'number', description: 'كم دقيقة بلا غذاء تُنزل رتبة جندي واحد حتى يصير الجميع حراسًا' },
   // إضافة يوم المدينة (addDayCycle): تحرك المشهد فقط ولا تغيّر الإنتاج / City day addition: moves the scene only, never production
   { key: 'ساعة فتح البوابة', field: 'gateOpenHour', type: 'number', description: 'ساعة فتح بوابة السور في يوم اللعبة من 0 إلى 24؛ 5.5 تعني الخامسة والنصف' },

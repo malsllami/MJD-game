@@ -136,6 +136,8 @@ const BACKWARD_COMPATIBLE: Partial<WorldSettings> = {
   buildingUnlocks: {},
   barracksBuilding: '',
   guardsHouse: '',
+  mosqueBuilding: '',
+  prayerTimes: [],
   demotionMinutes: 10,
   // يوم المدينة شكلي، فيعمل بهذه الساعات حتى تصل من الشيت / The city's day is only visual, so it runs on these hours until the sheet provides them
   gateOpenHour: 5.5,

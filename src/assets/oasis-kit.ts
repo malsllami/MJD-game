@@ -264,6 +264,14 @@ function looks(manner: Manner, grown = manner === 'najdi'): LookSet {
       panes: [-1, 1].map((s) => windowPane(s * 1.32, 1.4, -1, -s * Math.PI / 2)),
       detail: [...banner(0, 2.9, 4.4), ...weaponRack(0, -2.4), ...target(0, 0.4), jar(3.4, 2.6, 0.9), crate(-3.2, 2.6, 0.7)],
     })],
+    // المسجد: مصلى بشرفات، وصحن مسور أمامه، ومئذنة مستديرة بهلال / The mosque: a prayer hall, a walled court before it, and a round minaret with a crescent
+    mosque: [building(n('mosque'), {
+      base: [...lowWall(manner, -3.9, 1.6, 4.4, false, 1.3), ...lowWall(manner, 3.9, 1.6, 4.4, false, 1.3), ...lowWall(manner, -2.6, 3.8, 2.4, true, 1.3), ...lowWall(manner, 2.6, 3.8, 2.4, true, 1.3)],
+      walls: [...plain(manner, { x: 0.5, z: -2.2, w: 6.6, h: 3.6, d: 3.6, color: MUD_PALE }), ...[-1.7, 0.5, 2.7].flatMap((x) => door(manner, x, -0.36, 0, 1.25, 2.3))],
+      upper: minaret(-3.1, -1.1),
+      panes: [windowPane(-0.6, 2.7, -0.36, 0, 0.4), windowPane(1.6, 2.7, -0.36, 0, 0.4)],
+      detail: [...[0.55, 1.7, 2.85].flatMap((z) => rug(0, z, 6.4, 0.95)), palm(3.1, 3, 4.2, 11)],
+    })],
     // الثكنة: ساحة مسورة ببرجين وقاعة وسلاح وأهداف رماية / The barracks: a walled yard with two towers, a hall, arms and archery targets
     barracks: [building(n('barracks'), {
       base: [...lowWall(manner, -3.8, 0.9, 5, false, 1.7), ...lowWall(manner, 3.8, 0.9, 5, false, 1.7), ...lowWall(manner, -2.6, 3.5, 2.2, true, 1.7), ...lowWall(manner, 2.6, 3.5, 2.2, true, 1.7)],
@@ -405,6 +413,23 @@ function weaponRack(x: number, z: number): Shape[] {
     pole(x - 0.8, z, 1.3), pole(x + 0.8, z, 1.3), rail(x, 1.1, z, 1.7, true),
     ...[-0.55, -0.2, 0.2, 0.55].map((o) => pole(x + o, z + 0.12, 2)),
     ...[-0.4, 0.4].map((o): Shape => ({ kind: 'plate', outline: 'arch', x: x + o, y: 0.25, z: z + 0.25, w: 0.5, h: 0.65, d: 0.1, color: RED })),
+  ];
+}
+
+/** مئذنة طين مستديرة تضيق نحو أعلاها، بشرفة وشريطين جصيين وقبة وهلال / A round mud minaret narrowing upward, with a balcony, two plaster bands, a dome and a crescent */
+function minaret(x: number, z: number): Shape[] {
+  const ring = (y: number, r: number, h: number): Shape => ({ kind: 'turned', x, y, z, sides: 14, color: PLASTER, profile: [[0, r], [h, r]] });
+  return [
+    { kind: 'turned', x, y: 0, z, sides: 14, color: MUD, profile: [[0, 1.05], [0.4, 1], [8.2, 0.68], [8.35, 0.98], [8.75, 0.98], [8.78, 0.55], [10.3, 0.5]] },
+    ring(3, 0.94, 0.22), ring(6, 0.82, 0.22), ring(8.55, 1.01, 0.22),
+    { kind: 'turned', x, y: 10.3, z, sides: 14, color: PLASTER, profile: [[0, 0.62], [0.12, 0.62], [0.5, 0.5], [0.85, 0.26], [1.05, 0.04]] },
+    pole(x, z, 0.7, 0.035, 11.3),
+    // الهلال: قوس من قطع صغيرة مفتوح إلى أعلى / The crescent: an arc of small pieces open upward
+    ...Array.from({ length: 9 }, (_, i): Shape => {
+      const a = Math.PI * (0.78 + (i / 8) * 1.44);
+      const thick = 0.05 + 0.09 * Math.sin((i / 8) * Math.PI);
+      return { kind: 'block', x: x + Math.cos(a) * 0.3, y: 12.3 + Math.sin(a) * 0.3 - 0.07, z, w: thick + 0.05, h: 0.14, d: 0.07, color: GOLD };
+    }),
   ];
 }
 

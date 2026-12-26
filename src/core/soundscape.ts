@@ -78,3 +78,7 @@ const AUDIBLE = 0.02;
 /** علوّ أدوات البناء عند أقرب موقع، والبوابة عند موضعها / The building tools' loudness at the nearest site, and the gate's at its place */
 export const workLevel = (scene: Scene, tool: 'hammer' | 'saw'): number => CALLS[tool] * viewLevel(scene.distance) * nearest(scene, scene.sites);
 export const gateLevel = (scene: Scene, gate: Spot): number => CALLS.gate * viewLevel(scene.distance) * nearness(scene.focus, gate);
+
+/** الأذان يُسمع في المدينة كلها، وأعلى قرب المسجد / The adhan is heard all over the city, louder near the mosque */
+export const adhanLevel = (scene: Scene, mosques: Spot[]): number => ADHAN[0] + (ADHAN[1] - ADHAN[0]) * nearest(scene, mosques);
+const ADHAN: [number, number] = [0.9, 1.5];

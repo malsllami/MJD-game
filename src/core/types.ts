@@ -108,6 +108,9 @@ export interface WorldSettings {
   /** مبنى الثكنة، وسكن الحراس الذي أسرّته لهم وحدهم / The barracks, and the guards' house whose beds are theirs alone */
   barracksBuilding: string;
   guardsHouse: string;
+  /** المسجد، ومواعيد الأذان بتوقيت اللعبة / The mosque, and the adhan's times in game hours */
+  mosqueBuilding: string;
+  prayerTimes: string[];
   /** كم دقيقة بلا غذاء تُنزل رتبة جندي واحد / Minutes without food that cost one soldier a rank */
   demotionMinutes: number;
   /** ساعات البوابة والسوق في يوم اللعبة (0 إلى 24)، للمشهد فقط / Gate and market hours in the game day (0 to 24), for the scene only */

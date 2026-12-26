@@ -9,6 +9,7 @@ import { allMarketTrips, cityGate, gatePoint, isClear, otherGates, outwardOf, sp
 import { CROSSING, patrolAt, patrolsOf, type Patrol } from '../core/garrison';
 import { enclosedTiles } from '../core/outskirts';
 import { flockTrips, pasturesFor, pastureTiles, SHEPHERD } from '../core/pasture';
+import { congregation, prayerHours, worshipAt, type Worship, type Worshipper } from '../core/prayers';
 import type { GameDefinitions, GameState, World } from '../core/types';
 import { GateMarket } from './gate-market';
 import { WICKET_ALONG } from './village-wall';
@@ -55,6 +56,9 @@ export class CityDay {
   /** كل البوابات الرئيسية، وبوابة المدينة أولها / Every main gate, the city's gate first */
   gates: CityGate[] = [];
   private patrols: Patrol[] = [];
+  /** مواعيد الأذان بالساعات، ومن يخرج للصلاة / The adhan's times in hours, and who goes out to pray */
+  readonly prayers: number[];
+  private worshippers: Worshipper[] = [];
   /** مربعات المباني والماء / Building and water tiles */
   private blocked: ReadonlySet<string> = new Set();
   /** الطرق داخل السور، يمشي عليها المارة والعربات / Roads inside the wall, for walkers and carts */
@@ -71,6 +75,7 @@ export class CityDay {
     private readonly stage: { setGate(open: number, wicket: number): void; setShops(open: boolean): void },
   ) {
     this.hours = dayHours(defs.world);
+    this.prayers = prayerHours(defs.world.prayerTimes);
     this.walkPace = pacePerHour(WALK_SPEED, defs.world.dayLengthMinutes);
     this.cartPace = pacePerHour(CART_SPEED, defs.world.dayLengthMinutes);
     this.market = new GateMarket(scene, world, shadows);
@@ -102,6 +107,15 @@ export class CityDay {
   get patrolling(): { patrol: Patrol; d: number }[] {
     const { hour } = this;
     return this.patrols.flatMap((patrol) => { const d = patrolAt(patrol, hour, this.walkPace); return d === null ? [] : [{ patrol, d }]; });
+  }
+
+  /** من خرج للصلاة الآن / Whoever is out to pray now */
+  get praying(): Worshipper[] {
+    return this.worshippers.filter((w) => this.worshipOf(w));
+  }
+
+  worshipOf(w: Worshipper): Worship {
+    return worshipAt(w, this.hour, this.prayers, this.walkPace);
   }
 
   /** بُعد دورية على مسارها الآن، أو null / How far along its way a patrol is now, or null */
@@ -195,6 +209,7 @@ export class CityDay {
     const trips = [...flocks, ...commutes(state, defs, now).filter((t) => !leading.has(t.id)), ...clearingTrips(state, defs, now), ...allMarketTrips(state, links, markets, state.population - employed)];
     this.roster.sync(trips.flatMap((t) => planDay(t, hours, this.walkPace) ?? []), this.hour);
     this.caravan = this.gate ? this.wayIn(state, links, now) : null;
+    this.worshippers = congregation(state, defs, this.streets, now);
     const { seed } = this.world.settings;
     this.patrols = patrolsOf(state, defs, { streets: this.streets, links, gates: this.gates.map((g) => g.opening), blocked: this.blocked, wicket: WICKET_ALONG / TILE_METRES, seed }, hours, this.walkPace, now);
   }

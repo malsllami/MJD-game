@@ -52,6 +52,7 @@ import { Thumbnails } from '../world/thumbnails';
 import { TileSetFill } from '../world/tile-set-fill';
 import { TileSetOutline } from '../world/tile-set-outline';
 import { CitySounds } from '../audio/city-sounds';
+import { mosquesOf } from '../core/prayers';
 import { Carts } from '../world/carts';
 import { CityDay } from '../world/city-day';
 import { People } from '../world/people';
@@ -214,6 +215,7 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
       markets: [...cityDay.openStalls, ...trading], carts: carts.moving.map((p) => tileSpot(world, p)), flocks: animals.places,
       sites: buildings.filter((b) => now < b.completesAt || (b.upgradeCompletesAt ?? 0) > now).map(middle).concat(wallWorks(session.state, now).map((w) => ({ x: (w.from.x + w.to.x) / 2, z: (w.from.z + w.to.z) / 2 }))),
       gate: cityDay.gate ? { at: cityDay.gate.opening, open: cityDay.gateState.open } : null,
+      mosques: mosquesOf(session.state, defs, now).map(middle), prayers: cityDay.prayers,
     };
   });
   /** زر الصوت يُظهر حاله / The sound button shows its state */

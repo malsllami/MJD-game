@@ -13,6 +13,7 @@ import { postingOf, stretchAt, type Patrol, type Waypoint } from '../core/garris
 import { basket } from '../assets/oasis-shapes';
 import { bow, spear } from '../assets/soldier-gear';
 import { BUYER_AT, type Spot } from '../core/gate-plan';
+import { rowPlace, type Worshipper } from '../core/prayers';
 import type { GameDefinitions, GameState, World } from '../core/types';
 import { sampleHeight, tileCenter, worldHalfExtents } from '../core/world-gen';
 import { WALK_SPEED, type CityDay, type CityGate, type Commuter } from './city-day';
@@ -112,6 +113,7 @@ interface Job {
   arm?: Arm;
   /** للمشاة: دوريتهم وجانبهم منها / Infantry: their patrol and their side of it */
   beat?: { patrol: Patrol; side: number };
+  worship?: Worshipper;
   /** للبنّاء: موقع السور وترتيبه في الفريق / Builder: the wall's site and their place in the crew */
   work?: { site: WallWork; slot: number };
 }
@@ -247,8 +249,9 @@ export class People {
       const [x, z] = k.split(',').map(Number);
       return day.streets.get(k)!.length && Math.hypot(x - focus.x, z - focus.z) <= VIEW_TILES;
     });
-    const walkers: Job[] = Array.from({ length: corners.length ? Math.min(this.max, day.walkers((state.population - workers.length - traders.length) / RESIDENTS_PER_WALKER)) : 0 }, (_, i) => ({ id: `walk:${i}`, role: 'walker' }));
-    const wanted = castWithin([builders, nearest(workers), guards, nearest(traders), walkers], this.max);
+    const worshippers: Job[] = day.praying.filter((w) => Math.hypot(w.mosque.x - focus.x, w.mosque.z - focus.z) <= VIEW_TILES).map((w) => ({ id: w.id, role: 'visitor', worship: w }));
+    const walkers: Job[] = Array.from({ length: corners.length ? Math.min(this.max, day.walkers((state.population - workers.length - traders.length - worshippers.length) / RESIDENTS_PER_WALKER)) : 0 }, (_, i) => ({ id: `walk:${i}`, role: 'walker' }));
+    const wanted = castWithin([builders, nearest(workers), guards, worshippers, nearest(traders), walkers], this.max);
 
     // من انتهى دوره يتحرر، والمارّ يمشي أولًا إلى باب بيت؛ ثم توزّع الأدوار الجديدة / Those no longer wanted are freed, a walker first walking to a home's door; then new parts are given
     const ids = new Set(wanted.map((j) => j.id));
@@ -577,6 +580,7 @@ export class People {
       if (job.role === 'walker') this.stroll(actor, dt);
       else if (job.post) this.guard(actor, job.post, dt);
       else if (job.beat) this.patrol(actor, job.beat, dt);
+      else if (job.worship) this.pray(actor, job.worship, dt);
       else if (job.work) this.construct(actor, job, job.work, dt);
       else if (job.plan && where) this.commute(actor, job, job.plan, where, dt);
     }
@@ -641,6 +645,28 @@ export class People {
     const { at, dir } = this.roadside(shown(from), shown(to), t);
     const across = new Vector3(dir.z, 0, -dir.x).normalize().scale(side * ABREAST * this.world.settings.tileSize);
     this.follow(actor, at.add(across), dt, dir);
+    this.play(actor, WALK);
+  }
+
+  /** المصلي على طريقه إلى المسجد، ثم واقفًا في صفه نحو المصلى، ثم عائدًا / A worshipper on the way to the mosque, then standing in a row facing the hall, then returning */
+  private pray(actor: Actor, w: Worshipper, dt: number): void {
+    const now = this.day.worshipOf(w);
+    if (!now) return this.release(actor);
+    if (now.at === 'mosque') {
+      const yaw = this.site.headingOf(w.mosque.uid);
+      const place = rowPlace(w.slot);
+      const m = this.world.settings.tileSize / TILE_METRES;
+      const c = tileCenter(this.world, w.mosque.x, w.mosque.z);
+      const at = new Vector3(c.x + (place.x * Math.cos(yaw) + place.z * Math.sin(yaw)) * m, 0, c.z + (place.z * Math.cos(yaw) - place.x * Math.sin(yaw)) * m);
+      if (this.follow(actor, at, dt, undefined, 1.2)) return this.play(actor, WALK);
+      actor.root.rotation.y = yaw + Math.PI;
+      return this.play(actor, STAND);
+    }
+    const i = Math.min(w.way.length - 2, Math.floor(now.d));
+    if (i < 0) return;
+    const [a, b] = [this.corner(w.way[i]), this.corner(w.way[i + 1])];
+    const { at, dir } = now.back ? this.roadside(b, a, 1 - (now.d - i)) : this.roadside(a, b, now.d - i);
+    this.follow(actor, at, dt, dir);
     this.play(actor, WALK);
   }
 
