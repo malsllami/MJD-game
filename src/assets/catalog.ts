@@ -17,7 +17,7 @@ export type Look = Assembly;
  * مبانٍ قائمة نمطها في الشيت مشترك مع غيرها، فتأخذ شكلًا خاصًا بها (تنسيق بصري تقني فقط)
  * Existing buildings whose sheet style is shared with others get a look of their own (a technical visual mapping only)
  */
-const STYLE_OVERRIDES: Record<string, string> = { market: 'market', development_center: 'development', barracks: 'barracks' };
+const STYLE_OVERRIDES: Record<string, string> = { market: 'market', development_center: 'development', barracks: 'barracks', school: 'school', hospital: 'hospital' };
 
 /** نمط شكل المبنى / A building's look style */
 export const styleOf = (def: { id: string; model: string }): string => STYLE_OVERRIDES[def.id] ?? def.model;

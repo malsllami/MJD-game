@@ -3,7 +3,7 @@
 
 import {
   advance, annexTile, checkAnnex, checkMove, checkPlacement, createInitialState, demolishBuilding, demolishRoads, moveBuilding,
-  checkTorch, moveTorch, placeBuilding, placeRoadPath, placeTorch, placeWallPath, removeTorch, resumeAfterAbsence, surveyTile, hasBarracks, hasSchool, soldierBedsNow, tradesNow,
+  checkTorch, moveTorch, placeBuilding, placeRoadPath, placeTorch, placeWallPath, removeTorch, resumeAfterAbsence, surveyTile, civilGuardNow, hasBarracks, hasSchool, soldierBedsNow, tradesNow,
   type Check, type Resume, type RoadPathResult,
 } from '../core/economy';
 import { planCity, type CityPlan, type LayoutId } from '../core/city-planner';
@@ -13,6 +13,8 @@ import { openOutskirts } from '../core/outskirts';
 import { checkBuildingUpgrade, checkUpgrade, upgradeBuilding, upgradeGovernment } from '../core/progression';
 import type { BuildingDef, Deposit, GameDefinitions, GameState, Tile, World } from '../core/types';
 import { checkRecruit, recruit } from '../core/army';
+import { checkVolunteer, withVolunteers } from '../core/civil-guard';
+import { postingOf, postsIn } from '../core/garrison';
 import { checkTraining, releaseTrained, startTraining } from '../core/training';
 import { waterTheHomes } from '../core/village-water';
 import { moveLine, moveWallToBorder, type LinePlan } from '../core/line-move';
@@ -319,6 +321,19 @@ export class GameSession {
     const check = checkRecruit(defs, s, type, { labourers: tradesNow(s, defs, now)[defs.world.publicTrade] ?? 0, beds: soldierBedsNow(s, defs, now), barracks: hasBarracks(s, defs, now) });
     if (check.ok) {
       this.current = recruit(s, defs, type, now);
+      this.persist();
+    }
+    return check;
+  }
+
+  /** متطوع جديد في الحراسة المدنية، أو إعادة متطوع إلى عمله / A new civil guard volunteer, or one returned to work */
+  volunteer(change: 1 | -1, now: number): Check {
+    this.tick(now);
+    const s = this.current;
+    const { defs } = this;
+    const check: Check = change > 0 ? checkVolunteer(s, postingOf(s, defs, postsIn(s, defs, now).gates, 0).guardsNeeded, civilGuardNow(s, defs, now).free) : { ok: true };
+    if (check.ok) {
+      this.current = withVolunteers(s, change);
       this.persist();
     }
     return check;

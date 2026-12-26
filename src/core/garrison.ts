@@ -23,6 +23,8 @@ export interface Posting {
   /** حراس البوابات، وما تحتاجه كلها / Gate guards, and what all gates need */
   guards: number;
   guardsNeeded: number;
+  /** متطوعون يسدون ما نقص من الحراس / Volunteers filling in for missing guards */
+  civil: number;
   /** رماة الأبراج، وعدد مواضعهم / Tower archers, and how many places there are */
   archers: number;
   archersNeeded: number;
@@ -32,8 +34,8 @@ export interface Posting {
   reserve: number;
 }
 
-/** يوزع الجيش على البوابات والأبراج والدوريات / Posts the army to gates, towers and patrols */
-export function postingOf(state: Pick<GameState, 'army'>, defs: GameDefinitions, gates: number, corners: number): Posting {
+/** يوزع الجيش على البوابات والأبراج والدوريات، والمتطوعون في نوبتهم يسدون نقص البوابات / Posts the army to gates, towers and patrols, volunteers on shift filling the gates' gaps */
+export function postingOf(state: Pick<GameState, 'army'>, defs: GameDefinitions, gates: number, corners: number, volunteersOnDuty = 0): Posting {
   const army = state.army ?? {};
   const guardsNeeded = gates * PER_GATE;
   const archersNeeded = gates * PER_GATE + corners;
@@ -41,7 +43,7 @@ export function postingOf(state: Pick<GameState, 'army'>, defs: GameDefinitions,
   const archers = Math.min(army[ARCHER] ?? 0, archersNeeded);
   const patrols = Math.min(MAX_PATROLS, Math.floor((army[INFANTRY] ?? 0) / 2));
   const all = Object.values(army).reduce((a, n) => a + n, 0);
-  return { guards, guardsNeeded, archers, archersNeeded, patrols, reserve: all - guards - archers - patrols * 2 };
+  return { guards, guardsNeeded, civil: Math.min(volunteersOnDuty, guardsNeeded - guards), archers, archersNeeded, patrols, reserve: all - guards - archers - patrols * 2 };
 }
 
 /** زوايا السور التي يتغير عندها اتجاهه / Wall corners where its direction turns */

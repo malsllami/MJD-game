@@ -31,7 +31,7 @@ const plan = (army: Record<string, number>, blocked: string[] = []): Patrol[] =>
 describe('توزيع الحامية / posting', () => {
   it('الأعداد من الجيش الفعلي ولا يتجاوز المجموع عدده / numbers come from the real army and never exceed it', () => {
     const p = postingOf({ army: { guard: 3, archer: 9, infantry: 5, cavalry: 2 } }, defs, 1, 4);
-    expect(p).toEqual({ guards: 2, guardsNeeded: 2, archers: 6, archersNeeded: 6, patrols: 2, reserve: 1 + 3 + 1 + 2 });
+    expect(p).toEqual({ guards: 2, guardsNeeded: 2, civil: 0, archers: 6, archersNeeded: 6, patrols: 2, reserve: 1 + 3 + 1 + 2 });
   });
   it('بلا جيش لا أحد / no army, nobody', () => {
     expect(postingOf({}, defs, 2, 4)).toMatchObject({ guards: 0, archers: 0, patrols: 0, reserve: 0 });

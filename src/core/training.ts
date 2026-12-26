@@ -3,6 +3,7 @@
 // File responsibility: training the public homes' residents in trades as pure logic — who is trained, who is training now, and who is still a labourer.
 // Only the number trained per trade is saved, and what is available comes from the real residents; so training never adds or loses a resident
 
+import { onDuty } from './civil-guard';
 import { CURRENCY } from './market';
 import type { BuildingDef, GameDefinitions, GameState } from './types';
 
@@ -10,7 +11,7 @@ type Counts = Record<string, number>;
 export type TrainingCheck = { ok: true } | { ok: false; reason: string };
 
 /** الحقول التي يعتمد عليها التدريب من الحالة / The state fields training depends on */
-type Trainees = Pick<GameState, 'trained' | 'training'>;
+type Trainees = Pick<GameState, 'trained' | 'training' | 'civilGuard'>;
 
 /** مسكن عام: سكانه عمال يُدرَّبون على أي مهنة / A public home: its residents are labourers who can train in any trade */
 export const isPublicHome = (def: BuildingDef, defs: GameDefinitions): boolean => def.housing > 0 && !!defs.world.publicTrade && def.profession === defs.world.publicTrade;
@@ -31,7 +32,7 @@ export function settleTraining<T extends Trainees>(state: T, now: number): T {
  * When there are fewer labourers than trained (a home was demolished), only those present count
  */
 export function trainedPool(pool: Counts, state: Trainees, publicTrade: string, now: number): Counts {
-  if (!publicTrade || (!state.trained && !state.training?.length)) return pool;
+  if (!publicTrade || (!state.trained && !state.training?.length && !state.civilGuard)) return pool;
   const { trained = {}, training = [] } = settleTraining(state, now);
   const out = { ...pool };
   let left = out[publicTrade] ?? 0;
@@ -40,7 +41,9 @@ export function trainedPool(pool: Counts, state: Trainees, publicTrade: string, 
     out[id] = (out[id] ?? 0) + present;
     left -= present;
   }
-  out[publicTrade] = Math.max(0, left - training.length);
+  left = Math.max(0, left - training.length);
+  // ومن في نوبة حراسة لا يعمل أثناءها / And those on guard do not work meanwhile
+  out[publicTrade] = left - onDuty(state, left);
   return out;
 }
 

@@ -6,7 +6,7 @@
 
 import {
   awning, banner, basket, beams, boulder, CREAM, crate, DARK, door, GOLD, jar, lantern, LEAF, LEAF_DRY, log, lowWall, MUD, MUD_DARK, MUD_PALE, MUD_RED, palm, PLASTER, pole, rail, RED, REED, ROCK, room, rug, scatter, shelter,
-  spout, squareTower, STONE, THATCH, tuft, vents, WHEAT, windowFrame, windowPane, WOOD, WOOD_DARK, type Manner, type Rgb, type RoomSpec, type Shape,
+  spout, squareTower, STONE, TEAL, THATCH, tuft, vents, WHEAT, windowFrame, windowPane, WOOD, WOOD_DARK, type Manner, type Rgb, type RoomSpec, type Shape,
 } from './oasis-shapes';
 import { centralMarket } from './oasis-market';
 import { TILE_METRES, WATER_SURFACE, type Assembly, type KitPiece } from './village-kit';
@@ -264,6 +264,30 @@ function looks(manner: Manner, grown = manner === 'najdi'): LookSet {
       panes: [-1, 1].map((s) => windowPane(s * 1.32, 1.4, -1, -s * Math.PI / 2)),
       detail: [...banner(0, 2.9, 4.4), ...weaponRack(0, -2.4), ...target(0, 0.4), jar(3.4, 2.6, 0.9), crate(-3.2, 2.6, 0.7)],
     })],
+    // المدرسة: فصلان متقابلان حول فناء بظلة، ومجلس حصير وألواح خشبية / The school: two facing classrooms around a shaded yard, with mats and wooden boards
+    school: [building(n('school'), {
+      base: [...lowWall(manner, -2.7, 3.8, 2.2, true, 1.1), ...lowWall(manner, 2.7, 3.8, 2.2, true, 1.1)],
+      walls: [...plain(manner, { x: 0, z: -2.5, w: 7.6, h: 3.4, d: 2.8 }), ...plain(manner, { x: -2.9, z: 0.9, w: 2, h: 2.8, d: 4, color: MUD_PALE }), ...door(manner, 0, -1.06, 0, 1.4, 2.2, 1), ...door(manner, -1.86, 1.6, Math.PI / 2, 1, 1.9, 1), ...[-2.1, 2.1].flatMap((x) => windowFrame(manner, x, 1.5, -1.06))],
+      panes: [-2.1, 2.1].map((x) => windowPane(x, 1.5, -1.06)),
+      detail: [
+        ...shelter(1.7, 0.7, 3.4, 2.6, 2.6), ...[0.1, 0.95].flatMap((z) => rug(1.7, z, 2.8, 0.6)),
+        // لوح الدرس على حامله وكتب على صندوق / The lesson board on its stand, and books on a crate
+        pole(0.5, -0.65, 1.9, 0.05), pole(1.7, -0.65, 1.9, 0.05), { kind: 'block', x: 1.1, y: 0.9, z: -0.6, w: 1.5, h: 0.95, d: 0.08, color: WOOD_DARK, surface: 'wood' }, { kind: 'block', x: 1.1, y: 0.98, z: -0.55, w: 1.3, h: 0.78, d: 0.06, color: TEAL },
+        crate(3.3, -0.5, 0.7), ...[RED, TEAL, GOLD].map((color, i): Shape => ({ kind: 'block', x: 3.3, y: 0.6 + i * 0.1, z: -0.5, yaw: i * 0.4, w: 0.44, h: 0.1, d: 0.32, color })),
+        palm(3.2, 2.9, 4.3, 11), ...banner(-1.3, 3.4, 4),
+      ],
+    })],
+    // المستشفى: جناحان وقاعة وسطى، وراية بيضاء بهلال أحمر، وأسرّة تحت ظلة / The hospital: two wings and a middle hall, a white flag with a red crescent, and beds under a shade
+    hospital: [building(n('hospital'), {
+      walls: [...plain(manner, { x: 0, z: -1.9, w: 4, h: 4.2, d: 3.8, color: MUD_PALE }), ...[-3, 3].flatMap((x) => [...plain(manner, { x, z: -1.2, w: 2.2, h: 3, d: 4.8, color: MUD_PALE }), ...door(manner, x, 1.25, 0, 1, 1.95, 1)]), ...door(manner, 0, 0.04, 0, 1.6, 2.4, 1)],
+      panes: [-1.2, 1.2].map((x) => windowPane(x, 3, 0.02, 0, 0.5)),
+      detail: [
+        { kind: 'block', x: 0, y: 2.85, z: 0.1, w: 1.15, h: 0.95, d: 0.08, color: PLASTER }, ...crescent(0, 3.36, 0.17, 0.27, RED, Math.PI / 2),
+        ...shelter(0, 2.9, 4.6, 1.7, 2.5),
+        ...[-1.4, 0, 1.4].flatMap((x): Shape[] => [{ kind: 'block', x, y: 0.12, z: 2.9, w: 0.75, h: 0.24, d: 1.5, color: WOOD, surface: 'wood' }, { kind: 'block', x, y: 0.36, z: 2.9, w: 0.7, h: 0.12, d: 1.42, color: CREAM }, { kind: 'block', x, y: 0.46, z: 2.4, w: 0.55, h: 0.12, d: 0.3, color: PLASTER }]),
+        jar(3.4, 2.5, 0.9), jar(2.9, 3.1, 0.7), tuft(-3.3, 2.7, 0.7, 0.5, 9, LEAF),
+      ],
+    })],
     // المسجد: مصلى بشرفات، وصحن مسور أمامه، ومئذنة مستديرة بهلال / The mosque: a prayer hall, a walled court before it, and a round minaret with a crescent
     mosque: [building(n('mosque'), {
       base: [...lowWall(manner, -3.9, 1.6, 4.4, false, 1.3), ...lowWall(manner, 3.9, 1.6, 4.4, false, 1.3), ...lowWall(manner, -2.6, 3.8, 2.4, true, 1.3), ...lowWall(manner, 2.6, 3.8, 2.4, true, 1.3)],
@@ -424,13 +448,17 @@ function minaret(x: number, z: number): Shape[] {
     ring(3, 0.94, 0.22), ring(6, 0.82, 0.22), ring(8.55, 1.01, 0.22),
     { kind: 'turned', x, y: 10.3, z, sides: 14, color: PLASTER, profile: [[0, 0.62], [0.12, 0.62], [0.5, 0.5], [0.85, 0.26], [1.05, 0.04]] },
     pole(x, z, 0.7, 0.035, 11.3),
-    // الهلال: قوس من قطع صغيرة مفتوح إلى أعلى / The crescent: an arc of small pieces open upward
-    ...Array.from({ length: 9 }, (_, i): Shape => {
-      const a = Math.PI * (0.78 + (i / 8) * 1.44);
-      const thick = 0.05 + 0.09 * Math.sin((i / 8) * Math.PI);
-      return { kind: 'block', x: x + Math.cos(a) * 0.3, y: 12.3 + Math.sin(a) * 0.3 - 0.07, z, w: thick + 0.05, h: 0.14, d: 0.07, color: GOLD };
-    }),
+    ...crescent(x, 12.3, z, 0.3, GOLD),
   ];
+}
+
+/** هلال: قوس من قطع صغيرة، مفتوح إلى أعلى ما لم يُدَر / A crescent: an arc of small pieces, open upward unless turned */
+function crescent(x: number, y: number, z: number, r: number, color: Rgb, turn = 0): Shape[] {
+  return Array.from({ length: 9 }, (_, i): Shape => {
+    const a = Math.PI * (0.78 + (i / 8) * 1.44) + turn;
+    const thick = 0.1 + 0.09 * Math.sin((i / 8) * Math.PI);
+    return { kind: 'block', x: x + Math.cos(a) * r, y: y + Math.sin(a) * r - 0.07, z, w: thick, h: 0.14, d: 0.07, color };
+  });
 }
 
 /** هدف رماية من القش على حامل / A straw archery target on a stand */

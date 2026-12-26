@@ -17,6 +17,7 @@ import { isWallRoad } from './wall-road';
 import { factorsOf, governmentLevelOf, housingAt } from './levels';
 import { balance, hasCentralStore, isCentralStore, subCapacities, tiersOf, type Tiers } from './central-store';
 import { armyFood, armySize, feedArmy, FOOD, settleRecruits, soldierBeds, type Army } from './army';
+import { onDuty, volunteers } from './civil-guard';
 import { settleTraining, trainedPool } from './training';
 import { addCapped, capacities, residentsByProfession, seedResidents, settle, staffing } from './workforce';
 
@@ -750,6 +751,13 @@ export function staffingAt(state: GameState, defs: GameDefinitions, now: number)
 /** سكان كل مهنة الآن بعد التدريب / Residents per trade now, after training */
 export function tradesNow(state: GameState, defs: GameDefinitions, now: number): Record<string, number> {
   return trainedPool(residentsByProfession(state.buildings, new Map(defs.buildings.map((b) => [b.id, b]))), state, defs.world.publicTrade, now);
+}
+
+/** الحراسة المدنية الآن: المتطوعون، ومن في نوبته، والعمال بلا حراسة / The civil guard now: volunteers, those on shift, and labourers not guarding */
+export function civilGuardNow(state: GameState, defs: GameDefinitions, now: number): { enrolled: number; onDuty: number; free: number } {
+  const labourers = tradesNow({ ...state, civilGuard: 0 }, defs, now)[defs.world.publicTrade] ?? 0;
+  const enrolled = volunteers(state, labourers);
+  return { enrolled, onDuty: onDuty(state, labourers), free: labourers - enrolled };
 }
 
 /** أسرّة الجنود الآن / Soldiers' beds now */

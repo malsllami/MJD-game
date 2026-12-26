@@ -11,7 +11,9 @@ import { styleOf } from '../assets/catalog';
 import { castWithin, whereIs, type Whereabouts } from '../core/day-cycle';
 import { postingOf, stretchAt, type Patrol, type Waypoint } from '../core/garrison';
 import { basket } from '../assets/oasis-shapes';
-import { bow, spear } from '../assets/soldier-gear';
+import { bow, spear, staff } from '../assets/soldier-gear';
+import { shiftOf } from '../core/civil-guard';
+import { civilGuardNow } from '../core/economy';
 import { BUYER_AT, type Spot } from '../core/gate-plan';
 import { rowPlace, type Worshipper } from '../core/prayers';
 import type { GameDefinitions, GameState, World } from '../core/types';
@@ -100,7 +102,7 @@ const OPEN_WORK = new Set(['field', 'quarry']);
 /** موضع حارس أو رامٍ: عند بوابة أو على برجها، أو على برج زاوية / A guard's or archer's post: at a gate or on its tower, or on a corner tower */
 type Post = { gate: CityGate; side: number; tower: boolean } | { corner: number };
 /** سلاح يُعرف به الجندي؛ وبلا سلاح بوّاب من الأهالي قبل تجنيد الحراس / The arm a soldier is known by; without one, a townsman keeping the gate before guards are recruited */
-type Arm = 'spear' | 'bow';
+type Arm = 'spear' | 'bow' | 'staff';
 
 /** شخصية مطلوبة / A wanted character */
 interface Job {
@@ -285,10 +287,15 @@ export class People {
     const { day } = this;
     const near = (p: Spot) => Math.hypot(p.x - focus.x, p.z - focus.z) <= VIEW_TILES;
     const corners = this.site.corners();
-    const posting = postingOf(state, defs, day.gates.length, corners.length);
+    const posting = postingOf(state, defs, day.gates.length, corners.length, civilGuardNow(state, defs, Date.now()).onDuty);
     const places = (tower: boolean) => day.gates.flatMap((gate, g) => [-1, 1].map((side) => ({ id: `guard:${tower ? 'tower' : 'gate'}:${g}:${side}`, role: 'guard' as const, post: { gate, side, tower } })));
     // قبل تجنيد أول حارس يفتح البوابة رجلان من الأهالي / Before the first guard is recruited two townsmen open the gate
-    const keepers: Job[] = posting.guards ? places(false).slice(0, posting.guards).map((j) => ({ ...j, arm: 'spear' })) : places(false).slice(0, 2);
+    // المتطوعون يتبدلون مع كل نوبة / Volunteers change with every shift
+    const shift = shiftOf(day.hour);
+    const manned = posting.guards + posting.civil;
+    const keepers: Job[] = manned
+      ? places(false).slice(0, manned).map((j, i) => (i < posting.guards ? { ...j, arm: 'spear' } : { ...j, id: `${j.id}:civil${shift}`, arm: 'staff' }))
+      : places(false).slice(0, 2);
     const archers: Job[] = [...places(true), ...corners.map((_, corner) => ({ id: `guard:corner:${corner}`, role: 'guard' as const, post: { corner } }))].slice(0, posting.archers).map((j) => ({ ...j, arm: 'bow' }));
     const patrols: Job[] = day.patrolling.filter(({ patrol, d }) => near(stretchAt(patrol, d).from)).flatMap(({ patrol }) => [-1, 1].map((side) => ({ id: `${patrol.id}:${side}`, role: 'guard' as const, arm: 'spear' as const, beat: { patrol, side } })));
     const { halfX, halfZ } = worldHalfExtents(this.world);
@@ -394,7 +401,7 @@ export class People {
 
   /** رمح في اليد أو قوس على الظهر / A spear in hand or a bow on the back */
   private equip(actor: Actor, arm: Arm): void {
-    const gear = shapeMesh(this.scene, `shapes:${arm}`, arm === 'bow' ? bow() : spear());
+    const gear = shapeMesh(this.scene, `shapes:${arm}`, GEAR[arm]());
     gear.parent = actor.root;
     gear.isPickable = false;
     this.shadows?.addShadowCaster(gear);
@@ -874,6 +881,9 @@ export class People {
 const BUILDER_GAP = 0.45;
 const BUILDER_OFF = 0.16;
 const BUILDER_PACE = 2.2;
+
+/** ما يحمله الجندي، وعصا المتطوع وفانوسه / What a soldier carries, and a volunteer's staff and lantern */
+const GEAR = { spear, bow, staff };
 
 /** نصف ما بين جنديي الدورية بالمربعات / Half the space between a patrol's two soldiers, in tiles */
 const ABREAST = 0.05;

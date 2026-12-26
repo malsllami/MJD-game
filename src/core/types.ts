@@ -481,6 +481,8 @@ export interface GameState {
   army?: Record<string, number>;
   recruits?: { type: string; completesAt: number }[];
   hungryMinutes?: number;
+  /** متطوعو الحراسة المدنية من العمال (يغيب بلا متطوعين) / The civil guard's volunteers among the labourers (absent without any) */
+  civilGuard?: number;
   /** موضع محجوز لمركز المدينة الجديد حتى يُنقل إليه (يغيب إن لم يُحجز) / A site reserved for the city's new centre until it moves there (absent when none is) */
   centreSite?: { x: number; z: number };
   /** موضع القصر عند التأسيس، يُحفظ حين يُنقل لأول مرة؛ منه تُقاس شبكة قطع الغابة (يغيب ما دام في مكانه) / The palace's founding place, kept the first time it moves; the forest parcel grid is measured from it (absent while it has not moved) */

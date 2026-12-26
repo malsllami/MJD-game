@@ -6,7 +6,7 @@
 // (tasks), the market (buying and selling), stores (amounts and capacity), plus a "building" tab to move and demolish
 
 import { isCentralStore, type Tiers } from '../core/central-store';
-import { buildingStatus, capacityAt, isRoad, isUnderConstruction, netRates, stageById, staffingAt, unlockGaps, type Check, richnessOf, movePercent, isFertile, stockTiers, hasBarracks, hasSchool, soldierBedsNow, tradesNow } from '../core/economy';
+import { buildingStatus, capacityAt, isRoad, isUnderConstruction, netRates, stageById, staffingAt, unlockGaps, type Check, richnessOf, movePercent, isFertile, stockTiers, hasBarracks, hasSchool, soldierBedsNow, tradesNow, civilGuardNow } from '../core/economy';
 import { checkTrade, CURRENCY, hasMarket, type Side } from '../core/market';
 import { factorsOf, governmentLevel, housingAt, isUpgradable, isUpgrading, levelOf, levelRow } from '../core/levels';
 import { expansionQuota } from '../core/frontier';
@@ -14,6 +14,7 @@ import { canalNetwork, irrigationFactor, isIrrigated } from '../core/irrigation'
 import { buildingUpgradeCost, checkBuildingUpgrade, upgradeRequirements } from '../core/progression';
 import type { BuildingDef, PlacedBuilding } from '../core/types';
 import { armyFood, armySize, checkRecruit } from '../core/army';
+import { checkVolunteer } from '../core/civil-guard';
 import { postingOf, postsIn } from '../core/garrison';
 import { checkTraining, isPublicHome, trainingSeconds } from '../core/training';
 import { formatDuration, formatNumber, parseNumber } from '../utils/format';
@@ -39,6 +40,8 @@ export interface PanelActions {
   release(profession: string): void;
   /** تجنيد عامل جنديًا من نوع / Recruit a labourer as a soldier of a type */
   recruit(type: string): Check;
+  /** متطوع جديد في الحراسة المدنية، أو إعادته إلى عمله / A new civil guard volunteer, or one returned to work */
+  volunteer(change: 1 | -1): Check;
   /** خطة نموذج تخطيط للعرض، ثم معاينته على الأرض / A layout model's plan for showing, then its preview on the ground */
   plan(layout: LayoutId): CityPlan;
   previewLayout(layout: LayoutId): void;
@@ -359,7 +362,9 @@ export class BuildingPanel {
     const name = (id: string) => defs.resources.find((r) => r.id === id)?.name ?? id;
     const reasons = new Set<string>();
     const posts = postsIn(state, defs, now);
-    const posting = postingOf(state, defs, posts.gates, posts.corners);
+    const civil = civilGuardNow(state, defs, now);
+    const posting = postingOf(state, defs, posts.gates, posts.corners, civil.onDuty);
+    const joining = checkVolunteer(state, posting.guardsNeeded, civil.free);
     const rows = defs.soldierTypes.map((t) => {
       const busy = (state.recruits ?? []).filter((r) => r.type === t.id && r.completesAt > now);
       const check = checkRecruit(defs, state, t.id, situation);
@@ -370,8 +375,14 @@ export class BuildingPanel {
         `<button type="button" class="step" data-recruit="${esc(t.id)}" aria-label="تجنيد ${esc(t.name)}" ${check.ok ? '' : 'disabled'}>+</button>`,
       ];
     });
+    // الحراسة المدنية: عمال يتناوبون بلا تجهيز ولا سرير / The civil guard: labourers taking turns, with no equipment or bed
+    rows.push([
+      'حراسة مدنية<br><small>نصفهم يحرس ونصفهم يعمل</small>',
+      `${formatNumber(civil.enrolled)}${civil.enrolled ? `<br><small>في النوبة ${formatNumber(civil.onDuty)}</small>` : ''}`,
+      `<span class="steps"><button type="button" class="step" data-volunteer="-1" aria-label="إعادة متطوع إلى عمله" ${civil.enrolled ? '' : 'disabled'}>−</button><button type="button" class="step" data-volunteer="1" aria-label="متطوع جديد" ${joining.ok ? '' : 'disabled'}>+</button></span>`,
+    ]);
     const hungry = (state.hungryMinutes ?? 0) > 0 ? `<p class="panel-note warn">نفد غذاء الجنود، فتنزل رتبة جندي كل ${formatNumber(defs.world.demotionMinutes)} دقائق حتى يتوفر.</p>` : '';
-    const posted = armySize(state) ? `<p class="panel-note">حراس البوابات ${formatNumber(posting.guards)} من ${formatNumber(posting.guardsNeeded)} · رماة الأبراج ${formatNumber(posting.archers)} من ${formatNumber(posting.archersNeeded)} · دوريات من اثنين: ${formatNumber(posting.patrols)} · في الثكنة ${formatNumber(posting.reserve)}</p>` : '';
+    const posted = armySize(state) || civil.enrolled ? `<p class="panel-note">حراس البوابات ${formatNumber(posting.guards)} من ${formatNumber(posting.guardsNeeded)}${posting.civil ? ` ومعهم ${formatNumber(posting.civil)} من المتطوعين` : ''} · رماة الأبراج ${formatNumber(posting.archers)} من ${formatNumber(posting.archersNeeded)} · دوريات من اثنين: ${formatNumber(posting.patrols)} · في الثكنة ${formatNumber(posting.reserve)}</p>` : '';
     const blocked = reasons.size ? `<p class="panel-note warn">${esc([...reasons].join('. '))}.</p>` : '';
     return `<dl class="stats">
         <div><dt>الجنود / الأسرّة</dt><dd>${formatNumber(armySize(state))} / ${formatNumber(beds.any + beds.guards)}</dd></div>
@@ -518,6 +529,12 @@ export class BuildingPanel {
     const recruitType = t.closest<HTMLButtonElement>('[data-recruit]')?.dataset.recruit;
     if (recruitType) {
       const result = this.actions.recruit(recruitType);
+      this.message = result.ok ? '' : result.reason;
+      return this.render(true);
+    }
+    const volunteer = t.closest<HTMLButtonElement>('[data-volunteer]')?.dataset.volunteer;
+    if (volunteer) {
+      const result = this.actions.volunteer(volunteer === '1' ? 1 : -1);
       this.message = result.ok ? '' : result.reason;
       return this.render(true);
     }

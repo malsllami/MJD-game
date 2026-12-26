@@ -98,7 +98,7 @@ const FOREST_FRONTIER = {
   trainingGold: 10,
   schoolBuilding: 'school',
   schoolTrainingPercent: 50,
-  buildingUnlocks: 'guards_house:3, soldiers_house:5, barracks:5, mosque:2',
+  buildingUnlocks: 'guards_house:3, soldiers_house:5, barracks:5, mosque:2, school:3',
   barracksBuilding: 'barracks',
   guardsHouse: 'guards_house',
   mosqueBuilding: 'mosque',
