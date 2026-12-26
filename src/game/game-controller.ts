@@ -165,6 +165,9 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
   // مواضع المباني في نموذج التخطيط، كل مجموعة بلونها / The buildings' places in a layout model, each group in its colour
   const planFills = Object.fromEntries(Object.entries(GROUPS).map(([group, { color }]) => [group, new TileSetFill(game.scene, world, Color3.FromHexString(color), 0.72, 0.16)])) as Record<Group, TileSetFill>;
   let planLabels: { name: string; x: number; z: number }[] = [];
+  // موقع المركز الجديد: الأحمر للمجمع، والأصفر لما حوله / The new centre's site: red for the compound, yellow for its surroundings
+  const centreFills = { core: new TileSetFill(game.scene, world, new Color3(0.95, 0.25, 0.2), 0.5, 0.2), around: new TileSetFill(game.scene, world, new Color3(1, 0.8, 0.25), 0.4, 0.18) };
+  let centreShown = '';
   // ما لا يصح نقله إلى موضعه يظهر بالأحمر / Pieces that cannot move to their place show in red
   const gateMarker = new GateMarker(game.scene, world);
   const barredPreview = new GridLines(game.scene, world, new Color3(1, 0.3, 0.25), 1, 0.34);
@@ -258,6 +261,13 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
       },
       plan: (layout) => session.planCity(layout, Date.now()),
       previewLayout: (layout) => previewLayout(layout),
+      centre: () => ({ suggested: session.suggestedCentre(), reserved: !!session.state.centreSite }),
+      previewCentre: () => previewCentre(),
+      releaseCentre: () => {
+        session.reserveCentre();
+        toast.show('أُلغي حجز موقع المركز');
+        refresh(true);
+      },
       move: (uid) => {
         const def = byId.get(session.state.buildings.find((b) => b.uid === uid)?.buildingId ?? '');
         if (!def) return;
@@ -396,7 +406,7 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     barredPreview.clear();
     movePreview.clear();
     gateMarker.show([], true);
-    for (const fill of Object.values(planFills)) fill.clear();
+    for (const fill of [...Object.values(planFills), ...Object.values(centreFills)]) fill.clear();
     planLabels = [];
     clearPreview();
     game.setTileDrag(next.kind === 'road' ? gridDrawing(next.building) : next.kind === 'bulldoze' ? gridDrawing(null) : next.kind === 'line' ? lineDragging(next.edges, next.name) : next.kind === 'gate' ? gateDrawing(next.from) : null);
@@ -752,6 +762,26 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     closeSelection();
     setMode({ kind: 'idle' });
     confirmPlan('نقل السور إلى الحدود الجديدة', () => session.planBorder(Date.now()), () => setMode({ kind: 'idle' }), 'الخط الأخضر موضعه الجديد. لا يتغير شيء قبل التأكيد');
+  }
+
+  /** المركز المقترح على الأرض قبل حجزه؛ الحجز يمنع البناء فيه ولا ينقل شيئًا / The suggested centre on the ground before reserving it; reserving bars building there and moves nothing */
+  function previewCentre(): void {
+    const plan = session.suggestedCentre();
+    if (!plan) return toast.show('لا مركز جديد مقترح الآن');
+    closeSelection();
+    setMode({ kind: 'idle' });
+    const core = new Set(plan.compound);
+    centreFills.core.show(plan.compound);
+    centreFills.around.show(plan.reserve.filter((k) => !core.has(k)));
+    const at = game.tileAnchor(tileAt(plan.site.x, plan.site.z));
+    game.camera.focus(at.x, at.z);
+    const detail = [`يبعد ${formatNumber(Math.round(plan.away))} مربعات عن مبنى الحكم`, plan.occupied.length ? `يشغله ${formatNumber(plan.occupied.length)} مبنى` : 'الموقع خالٍ'].join(' · ');
+    confirm.show(null, 'حجز موقع المركز الجديد', detail, true, () => {
+      session.reserveCentre(plan.site);
+      toast.show('حُجز الموقع. تجده في مبنى الحكم، تبويب التخطيط', 5000);
+      setMode({ kind: 'idle' });
+      refresh(true);
+    }, () => setMode({ kind: 'idle' }), 'الأحمر لمبنى الحكم والأصفر لساحته وطرقه. الحجز يمنع البناء فيه ولا ينقل شيئًا');
   }
 
   /** نموذج تخطيط على الأرض: المواضع الجديدة بألوانها وأسمائها، والشوارع، وملخص ينتظر الاعتماد / A layout model on the ground: the new places in colour with names, the streets, and a summary awaiting approval */
@@ -1208,6 +1238,11 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
       const [x, z] = c.tiles[Math.floor(c.tiles.length / 2)].split(',').map(Number);
       labels.set(`cut-${c.uid}`, `قطع الغابة · ${formatDuration(Math.ceil((c.completesAt - now) / 1000))}`, labelAbove(x, z, 1.2), 'pin-build');
     }
+    // اقتراح المركز مرة لكل موضع جديد، بعد إغلاق السور وإزالة القديم / The centre is suggested once per new place, after the wall closes and the old one goes
+    const middle = state.centreSite ? null : session.suggestedCentre();
+    const middleKey = middle ? tileKey(middle.site.x, middle.site.z) : '';
+    if (middle && middleKey !== centreShown && mode.kind === 'idle') toast.show('تغيّر وسط المدينة بعد التوسع', 12000, { label: 'راجع موقع المركز', run: previewCentre });
+    if (!middle || mode.kind === 'idle') centreShown = middleKey;
     const ids = new Set(running.map((c) => c.uid));
     const finished = [...seenClearings].filter((id) => !ids.has(id)).length;
     seenClearings = ids;

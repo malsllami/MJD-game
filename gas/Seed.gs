@@ -90,6 +90,7 @@ const FOREST_FRONTIER = {
   pondWaterPerTile: 2,
   storeReach: 3,
   moreGatesLevel: 5,
+  recentreDistance: 2,
   gateOpenHour: 5.5,
   gateCloseHour: 18.5,
   marketOpenHour: 6.5,

@@ -51,7 +51,7 @@ const openings = (state: GameState, defs: GameDefinitions): Opening[] => {
 };
 
 /** المربعات التي يبلغها القادم من الخارج دون عبور سور ولا بوابة / Tiles someone from outside reaches without crossing a wall or a gate */
-function outsideTiles(state: GameState, defs: GameDefinitions): Set<string> {
+export function outsideTiles(state: GameState, defs: GameDefinitions): Set<string> {
   const byId = new Map(defs.buildings.map((b) => [b.id, b]));
   const ramparts = new Set(state.walls.filter((w) => isRampart(byId.get(w.buildingId))).map((w) => w.edge));
   const near = [...state.territory.map((k) => k.split(',').map(Number)), ...[...ramparts].flatMap(edgeTiles)];

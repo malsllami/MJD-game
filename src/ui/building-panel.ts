@@ -15,6 +15,7 @@ import type { BuildingDef, PlacedBuilding } from '../core/types';
 import { residentsByProfession } from '../core/workforce';
 import { formatDuration, formatNumber, parseNumber } from '../utils/format';
 import { esc } from '../utils/html';
+import type { CentrePlan } from '../core/city-centre';
 import { LAYOUTS, type CityPlan, type LayoutId } from '../core/city-planner';
 import { liveHtml } from './live-html';
 import { GROUPS, planPicture } from './plan-preview';
@@ -33,6 +34,10 @@ export interface PanelActions {
   /** خطة نموذج تخطيط للعرض، ثم معاينته على الأرض / A layout model's plan for showing, then its preview on the ground */
   plan(layout: LayoutId): CityPlan;
   previewLayout(layout: LayoutId): void;
+  /** المركز الجديد: المقترح والمحجوز، ومعاينته على الأرض، وإلغاء حجزه / The new centre: suggested and reserved, its preview on the ground, and dropping the reservation */
+  centre(): { suggested: CentrePlan | null; reserved: boolean };
+  previewCentre(): void;
+  releaseCentre(): void;
   move(uid: string): void;
   demolish(uid: string): void;
 }
@@ -241,7 +246,15 @@ export class BuildingPanel {
       return `<button type="button" class="layout-card" data-layout="${id}" ${done ? 'disabled' : ''}>${planPicture(plan, defs)}<b>${esc(name)}</b><small>${esc(about)}</small><small class="fx">${esc(note)}</small></button>`;
     }).join('') };
     const legend = Object.values(GROUPS).map((g) => `<span><i style="background:${g.color}"></i>${esc(g.name)}</span>`).join('');
-    return `<p class="panel-note">اختر نموذجًا لتراه على الأرض مع تكلفته. لا يتغير شيء حتى تعتمده.</p><div class="legend">${legend}</div><div class="layouts">${this.planned.cards}</div>`;
+    return `${this.centreCard()}<p class="panel-note">اختر نموذجًا لتراه على الأرض مع تكلفته. لا يتغير شيء حتى تعتمده.</p><div class="legend">${legend}</div><div class="layouts">${this.planned.cards}</div>`;
+  }
+
+  /** بطاقة المركز الجديد، تظهر حين يبعد وسط المدينة عن مبنى الحكم أو حين يُحجز موقع / The new centre's card, shown when the city's middle is away from the government building or a site is reserved */
+  private centreCard(): string {
+    const { suggested, reserved } = this.actions.centre();
+    if (!suggested && !reserved) return '';
+    const text = reserved ? 'موقع المركز الجديد محجوز، ولا يُبنى فيه شيء' : `وسط المدينة صار أبعد من مبنى الحكم بنحو ${formatNumber(Math.round(suggested!.away))} مربعات`;
+    return `<h3>مركز المدينة</h3><p class="panel-note">${esc(text)}</p><div class="bp-pair">${suggested ? '<button type="button" class="text-btn" data-centre="show">راجع الموقع المقترح</button>' : ''}${reserved ? '<button type="button" class="text-btn" data-centre="release">إلغاء الحجز</button>' : ''}</div><h3>نماذج التخطيط</h3>`;
   }
 
   /** شروط الترقية / Upgrade conditions */
@@ -409,6 +422,15 @@ export class BuildingPanel {
     if (layout) {
       this.close();
       return this.actions.previewLayout(layout as LayoutId);
+    }
+    const centre = t.closest<HTMLElement>('[data-centre]')?.dataset.centre;
+    if (centre === 'show') {
+      this.close();
+      return this.actions.previewCentre();
+    }
+    if (centre === 'release') {
+      this.actions.releaseCentre();
+      return this.render(true);
     }
     const act = t.closest<HTMLButtonElement>('[data-act]')?.dataset.act;
     if (!act) return;

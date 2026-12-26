@@ -15,6 +15,7 @@ import type { BuildingDef, Deposit, GameDefinitions, GameState, Tile, World } fr
 import { waterTheHomes } from '../core/village-water';
 import { moveLine, moveWallToBorder, type LinePlan } from '../core/line-move';
 import { guardRoads } from '../core/road-guard';
+import { suggestCentre, type CentrePlan } from '../core/city-centre';
 import { closeGate, planGate, wholeGates, type GatePlan } from '../core/main-gates';
 import { layWallRoad } from '../core/wall-road';
 import { isRampart, spaceOldWall } from '../core/wall-spacing';
@@ -170,6 +171,21 @@ export class GameSession {
       this.persist();
     }
     return plan;
+  }
+
+  private centre: { walls: GameState['walls']; size: number; plan: CentrePlan | null } | null = null;
+  /** المركز المقترح للمدينة؛ يُحسب من جديد حين يتغير السور أو الأرض فقط / The city's suggested centre; worked out again only when the wall or the land changes */
+  suggestedCentre(): CentrePlan | null {
+    const { walls, territory } = this.current;
+    if (this.centre?.walls !== walls || this.centre.size !== territory.length) this.centre = { walls, size: territory.length, plan: suggestCentre(this.current, this.defs, this.world) };
+    return this.centre.plan;
+  }
+
+  /** حجز موقع المركز الجديد، أو إلغاء الحجز بلا موقع / Reserve the new centre's site, or drop the reservation when given none */
+  reserveCentre(site?: { x: number; z: number }): void {
+    const { centreSite: _old, ...rest } = this.current;
+    this.current = site ? { ...rest, centreSite: { x: site.x, z: site.z } } : rest;
+    this.persist();
   }
 
   private pieceIds(now: number): () => string {

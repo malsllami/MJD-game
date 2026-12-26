@@ -119,6 +119,8 @@ const BACKWARD_COMPATIBLE: Partial<WorldSettings> = {
   storeReach: 3,
   // البوابات الرئيسية: تعمل بهذه القيمة حتى تصل من الشيت / Main gates run on this value until the sheet provides it
   moreGatesLevel: 5,
+  // اقتراح نقل المركز / Suggesting the centre's move
+  recentreDistance: 2,
   // يوم المدينة شكلي، فيعمل بهذه الساعات حتى تصل من الشيت / The city's day is only visual, so it runs on these hours until the sheet provides them
   gateOpenHour: 5.5,
   gateCloseHour: 18.5,

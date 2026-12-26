@@ -689,6 +689,18 @@ export function isSettlementTile(state: GameState, x: number, z: number): boolea
   return Math.abs(state.settlement.x - x) <= r && Math.abs(state.settlement.z - z) <= r;
 }
 
+/** ما يُحجز حول المجمع: صف من كل جهة، وصف إضافي أمامه / Reserved around the compound: a row on every side and one more before it */
+export const CENTRE_AROUND = 1;
+export const CENTRE_FRONT = 1;
+
+/** هل المربع محجوز لمركز المدينة الجديد؟ / Is the tile reserved for the city's new centre? */
+export function reservedForCentre(state: GameState, x: number, z: number): boolean {
+  const site = state.centreSite;
+  if (!site) return false;
+  const reach = (state.settlement.radius ?? 0) + CENTRE_AROUND;
+  return Math.abs(site.x - x) <= reach && z <= site.z + reach && z >= site.z - reach - CENTRE_FRONT;
+}
+
 /** الموارد التي ينقصها المبنى ليعمل / Inputs the building lacks to operate */
 function missingInputs(def: BuildingDef, resources: Record<string, number>): string[] {
   return Object.keys(def.consumption).filter((id) => (resources[id] ?? 0) <= 0);
@@ -748,6 +760,7 @@ export function checkPlacement(defs: GameDefinitions, world: World, state: GameS
     if (gaps.length) return { ok: false, reason: `${building.name} مقفل؛ يحتاج: ${gaps.join('، ')}` };
   }
   if (isSettlementTile(state, tile.x, tile.z)) return { ok: false, reason: 'هذا المربع يشغله مبنى الحكم' };
+  if (state.centreSite && reservedForCentre(state, tile.x, tile.z)) return { ok: false, reason: 'هذا الموقع محجوز لمركز المدينة الجديد' };
   if (isWaterTile(world, tile.x, tile.z)) return { ok: false, reason: 'لا يُبنى فوق الماء أو البئر' };
   if (!state.territory.includes(tileKey(tile.x, tile.z))) return { ok: false, reason: 'المربع خارج حدود الدولة؛ ضمّه للدولة أولًا' };
   const occupant = buildingAt(state, tile.x, tile.z);
