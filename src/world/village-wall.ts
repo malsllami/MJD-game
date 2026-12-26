@@ -7,9 +7,10 @@
 // small gate with a narrower opening and a lantern. Wall lengths are thin instances of one section, so drawing stays light
 
 import { Color3, Matrix, Mesh, MeshBuilder, PointLight, Quaternion, StandardMaterial, TransformNode, Vector3, type Scene, type ShadowGenerator } from '@babylonjs/core';
-import { GOLD, MUD, MUD_DARK, MUD_PALE, PLASTER, RED, scatter, squareTower, STONE, triangleBand, WOOD, WOOD_DARK, type Manner, type Shape } from '../assets/oasis-shapes';
+import { banner, DARK, GOLD, MUD, MUD_DARK, MUD_PALE, PLASTER, RED, ROCK, scatter, squareTower, STONE, triangleBand, WOOD, WOOD_DARK, type Manner, type Shape } from '../assets/oasis-shapes';
 import { edgeCorners, isUnderConstruction } from '../core/economy';
 import { towerCorners } from '../core/garrison';
+import { turretSpots } from '../core/wall-strength';
 import { gateOpenings, outwardOf, type Opening } from '../core/gate-plan';
 import type { BuildingDef, GameState, WallStyle, World } from '../core/types';
 import { sampleHeight, worldHalfExtents } from '../core/world-gen';
@@ -47,6 +48,13 @@ const SMALL_GATE_RISE = 0.7;
 const TOWER_PARAPET = 0.6;
 /** تفاوت ارتفاع مقاطع سور الطين / How much mud wall sections vary in height */
 const UNEVEN = 0.09;
+/** المستوى الذي تبدأ منه القاعدة الحجرية، وأبراج الدعم، وصفائح البوابة والرايات / The level from which the stone footing, the support turrets, and the gate plates and banners appear */
+const FOOTING_FROM = 2;
+const TURRETS_FROM = 3;
+const ARMOUR_FROM = 4;
+/** ضلع برج الدعم وارتفاعه فوق السور بالمتر / A support turret's side and rise above the wall, in metres */
+const TURRET_SIDE = 2.1;
+const TURRET_RISE = 1.5;
 /** نصف سماكة الضغط على السور بالمربعات / The tap's half thickness on a wall, in tiles */
 const TAP_HALF = 0.1;
 /** مدى ضوء البوابة بالمربعات / The gate light's reach in tiles */
@@ -70,6 +78,8 @@ export class VillageWall {
   private towers: { x: number; z: number; tops: Vector3[] }[] = [];
   /** أسطح أبراج الزوايا / The corner towers' roofs */
   cornerTops: Vector3[] = [];
+  /** مستوى متانة السور، ولكل مستوى إضافة ظاهرة / The wall's strength level, each adding something visible */
+  private strength = 1;
   private open = 1;
   private wicket = 0;
   /** ما يرتفع الآن: مقاطع السور وصاحب كل منها، وأجزاء البوابة / What is rising now: wall sections with each one's piece, and gate parts */
@@ -96,15 +106,16 @@ export class VillageWall {
   }
 
   /** يعيد الرسم عند تغيّر الأسوار المكتملة أو الطراز / Redraws when the finished walls or the style change */
-  sync(state: GameState, now: number, style: WallStyle | null): void {
+  sync(state: GameState, now: number, style: WallStyle | null, strength = 1): void {
     const look = style ?? 'stakes';
+    this.strength = strength;
     const built = state.walls.filter((w) => !isUnderConstruction(w, now));
     const model = (id: string) => this.defs.get(id)?.model;
     const walls = built.filter((w) => model(w.buildingId) === 'wall').map((w) => w.edge).sort();
     const gates = built.filter((w) => model(w.buildingId) === 'gate').map((w) => w.edge).sort();
     // ما تحت البناء يُرسم مرتفعًا بالتدريج / What is under construction is drawn rising bit by bit
     const works = wallWorks({ ...state, walls: state.walls.filter((w) => ['wall', 'gate'].includes(model(w.buildingId) ?? '')) }, now);
-    const signature = `${look}|${walls.join(';')}|${gates.join(';')}|${works.map((w) => w.id + w.edges.length).join(';')}`;
+    const signature = `${look}|${strength}|${walls.join(';')}|${gates.join(';')}|${works.map((w) => w.id + w.edges.length).join(';')}`;
     if (signature === this.signature) return;
     this.signature = signature;
     this.root?.dispose();
@@ -134,6 +145,7 @@ export class VillageWall {
       this.risingGates.push({ parts: this.parts, work });
     }
     if (STYLES[look].tower) this.drawTowers(look, walls);
+    if (strength >= TURRETS_FROM) this.drawTurrets(look, turretSpots(walls, gates));
     for (const o of openings) this.drawGate(look, o, outwardOf(o, state.settlement));
     this.turnLeaves();
     this.raise(now);
@@ -148,7 +160,7 @@ export class VillageWall {
       return placed;
     }));
     if (!matrices.length) return;
-    const mesh = shapeMesh(this.scene, `wall-section-${look}`, sectionShapes(look));
+    const mesh = shapeMesh(this.scene, `wall-section-${look}${this.footed ? '-footed' : ''}`, sectionShapes(look, this.footed));
     this.instances(mesh, null, matrices);
     const full = new Float32Array(matrices.length * 16);
     matrices.forEach((mx, i) => mx.copyToArray(full, i * 16));
@@ -240,7 +252,7 @@ export class VillageWall {
 
   /** جسم السور: مقطع طين واحد يتكرر على طول كل قطعة ويتمدد قليلًا ليملأها / The wall body: one mud section repeated along each piece, stretched slightly to fill it */
   private drawWall(style: WallStyle, segments: Segment[]): void {
-    this.instances(shapeMesh(this.scene, `wall-section-${style}`, sectionShapes(style)), null, this.sections(style, segments));
+    this.instances(shapeMesh(this.scene, `wall-section-${style}${this.footed ? '-footed' : ''}`, sectionShapes(style, this.footed)), null, this.sections(style, segments));
   }
 
   /** مواضع المقاطع المتكررة على القطع / The repeated sections' places along the pieces */
@@ -268,7 +280,22 @@ export class VillageWall {
     const picked = towerCorners(edges);
     this.cornerTops = picked.map(({ x, z }) => this.point(x, z).addInPlaceFromFloats(0, (tower - TOWER_PARAPET) * this.metre, 0));
     const scale = new Vector3(this.metre, this.metre, this.metre);
-    this.instances(shapeMesh(this.scene, `wall-tower-${style}`, squareTower(manner, 0, 0, 2.9, tower)), null, picked.map(({ x, z }) => Matrix.Compose(scale, Quaternion.Identity(), this.point(x, z))));
+    const flagged = this.strength >= ARMOUR_FROM;
+    this.instances(shapeMesh(this.scene, `wall-tower-${style}${flagged ? '-flagged' : ''}`, [...squareTower(manner, 0, 0, 2.9, tower), ...(flagged ? banner(-0.8, -0.8, 3.2, tower - TOWER_PARAPET) : [])]), null, picked.map(({ x, z }) => Matrix.Compose(scale, Quaternion.Identity(), this.point(x, z))));
+  }
+
+  /** سور بقاعدة حجرية من المستوى الثاني / A stone-footed wall from the second level */
+  private get footed(): boolean {
+    return this.strength >= FOOTING_FROM;
+  }
+
+  /** أبراج دعم على امتداد السور، أقصر من أبراج الزوايا / Support turrets along the wall, shorter than the corner towers */
+  private drawTurrets(style: WallStyle, spots: { x: number; z: number }[]): void {
+    const { height, manner } = STYLES[style];
+    const scale = new Vector3(this.metre, this.metre, this.metre);
+    const flagged = this.strength >= ARMOUR_FROM;
+    const shapes = [...squareTower(manner, 0, 0, TURRET_SIDE, height + TURRET_RISE), ...(flagged ? banner(0, 0, 3.2, height + TURRET_RISE - TOWER_PARAPET) : [])];
+    this.instances(shapeMesh(this.scene, `wall-turret-${style}${flagged ? '-flagged' : ''}`, shapes), null, spots.map(({ x, z }) => Matrix.Compose(scale, Quaternion.Identity(), this.point(x, z))));
   }
 
   /**
@@ -326,7 +353,7 @@ export class VillageWall {
       const hinge = new TransformNode('gate-hinge', this.scene);
       hinge.parent = gate;
       hinge.position.x = s * (GATE_HALF - 0.04);
-      add(shapeMesh(this.scene, `gate-leaf-${style}-${s}`, leafShapes(-s, height)), hinge);
+      add(shapeMesh(this.scene, `gate-leaf-${style}-${s}${this.strength >= ARMOUR_FROM ? '-armoured' : ''}`, leafShapes(-s, height, this.strength >= ARMOUR_FROM)), hinge);
       this.leaves.push({ hinge, swing: outward * s * LEAF_SWING });
       if (s < 0) continue;
       const wicket = add(shapeMesh(this.scene, 'gate-wicket', [{ kind: 'block', x: -WICKET_HALF, y: 0.06, z: 0, w: WICKET_HALF * 2, h: WICKET_HEIGHT - 0.08, d: 0.1, color: WOOD, surface: 'wood' }]), hinge);
@@ -367,10 +394,15 @@ export class VillageWall {
 }
 
 /** مقطع سور على محور z: جسم بحافة مستديرة، ودعامة في الوسيط، وشرفات ومثلثات في النجدي / A wall section along z: a soft-topped body, a buttress in the middle style, merlons and triangles when Najdi */
-function sectionShapes(style: WallStyle): Shape[] {
+function sectionShapes(style: WallStyle, footed: boolean): Shape[] {
   const { height: h, width: w, manner } = STYLES[style];
   const out: Shape[] = [{ kind: 'block', x: 0, y: 0, z: 0, w, h, d: SECTION + w * 0.2, batter: w * 0.1, color: MUD_DARK }];
   if (style !== 'stakes') out.push({ kind: 'block', x: 0, y: 0, z: 0, w: w + 0.5, h: h * 0.72, d: 0.55, round: 0.18, batter: 0.16, color: MUD_DARK });
+  // قاعدة حجرية من صفين / A stone footing in two courses
+  if (footed) {
+    out.push({ kind: 'block', x: 0, y: 0, z: 0, w: w + 0.7, h: h * 0.2, d: SECTION, color: STONE, surface: 'stone' });
+    out.push({ kind: 'block', x: 0, y: h * 0.2, z: 0, w: w + 0.4, h: h * 0.16, d: SECTION, color: ROCK, surface: 'stone' });
+  }
   // قمة مستديرة بلون أفتح / A rounded, lighter coping
   out.push({ kind: 'turned', x: 0, y: h - 0.02, z: -SECTION / 2, tilt: Math.PI / 2, profile: [[0, w * 0.42], [SECTION, w * 0.42]], sides: 8, color: MUD });
   if (manner === 'najdi') {
@@ -417,14 +449,19 @@ export function pusherAt(open: number): { along: number; out: number } {
 const lintelOf = (style: WallStyle): number => Math.min(STYLES[style].height + GATE_RISE - 1.6, 4.7);
 
 /** مصراع من مفصله نحو dir: ألواح وعوارض؛ والأيمن مقطوع حول فتحة الحراسة / A leaf from its hinge toward dir: boards and battens; the right one is cut around the wicket */
-function leafShapes(dir: number, h: number): Shape[] {
+function leafShapes(dir: number, h: number, armoured: boolean): Shape[] {
   const length = GATE_HALF - 0.06;
   const board = (from: number, to: number, y: number, top: number): Shape => ({ kind: 'block', x: dir * (from + to) / 2, y, z: 0, w: to - from, h: top - y, d: 0.14, color: WOOD_DARK, surface: 'wood' });
   const batten = (y: number, from = 0): Shape => ({ kind: 'block', x: dir * (from + length) / 2, y, z: 0, w: length - from - 0.04, h: 0.16, d: 0.22, color: WOOD, surface: 'wood' });
-  if (dir > 0) return [board(0, length, 0.05, h), batten(0.4), batten(h * 0.5), batten(h - 0.45)];
+  // صفائح حديد بمسامير ذهبية على الوجهين / Iron plates with golden studs on both faces
+  const plates = (from: number, to: number, y: number): Shape[] => (armoured ? [
+    { kind: 'block', x: dir * (from + to) / 2, y, z: 0, w: to - from, h: 0.42, d: 0.26, color: DARK },
+    ...Array.from({ length: Math.max(2, Math.round((to - from) / 0.55)) }, (_, i, all = Math.max(2, Math.round((to - from) / 0.55))): Shape => ({ kind: 'block', x: dir * (from + ((i + 0.5) * (to - from)) / all), y: y + 0.14, z: 0, w: 0.14, h: 0.14, d: 0.34, color: GOLD })),
+  ] : []);
+  if (dir > 0) return [board(0, length, 0.05, h), batten(0.4), batten(h * 0.5), batten(h - 0.45), ...plates(0, length, 0.85), ...plates(0, length, h * 0.68)];
   const near = GATE_HALF - 0.04 - WICKET_ALONG - WICKET_HALF;
   const far = near + WICKET_HALF * 2;
-  return [board(0, near, 0.05, h), board(far, length, 0.05, h), board(near, far, WICKET_HEIGHT, h), batten(h - 0.45), batten(WICKET_HEIGHT + 0.06)];
+  return [board(0, near, 0.05, h), board(far, length, 0.05, h), board(near, far, WICKET_HEIGHT, h), batten(h - 0.45), batten(WICKET_HEIGHT + 0.06), ...plates(0, near, 0.85), ...plates(0, length, h * 0.68)];
 }
 
 /** بوابة على محور x / A gate along x */

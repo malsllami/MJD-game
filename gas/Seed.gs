@@ -251,6 +251,13 @@ const SEED_ARMY_IDS = ['guards_house', 'soldiers_house'];
 const SEED_ARMY_COSTS = [['guards_house', 'wood', 120], ['guards_house', 'stone', 80], ['soldiers_house', 'wood', 200], ['soldiers_house', 'stone', 200]];
 const SEED_MOSQUE_COSTS = [['mosque', 'wood', 150], ['mosque', 'stone', 250]];
 const SEED_WATCH_TOWER_COSTS = [['watch_tower', 'wood', 100], ['watch_tower', 'stone', 160]];
+/** متانة السور كله: [المستوى، الاسم، المتانة، مستوى الحكم، التكلفة، المدة، الوصف] / The whole wall's strength: [level, name, strength, government level, cost, seconds, description] */
+const SEED_WALL_LEVELS = [
+  [1, 'عادي', 100, 1, '', 0, 'السور كما بُني'],
+  [2, 'مدعّم', 160, 3, 'wood:200, stone:300', 90, 'قاعدة حجرية على طول السور'],
+  [3, 'محصّن', 240, 5, 'wood:300, stone:700, iron:80', 180, 'أبراج دعم على امتداد السور'],
+  [4, 'منيع', 350, 7, 'gold:800, stone:1500, iron:250', 300, 'بوابات مصفحة بالحديد ورايات على الأبراج'],
+];
 const SEED_SOLDIER_BEDS = { guards_house: 6, soldiers_house: 12, barracks: 8 };
 const SEED_SOLDIER_TYPES = [
   ['guard', 'حارس', 1, 'gold:15, wood:5', 30, 0.3], ['infantry', 'مشاة', 2, 'gold:40, iron:10', 60, 0.5],
@@ -526,6 +533,9 @@ const SEED_ROWS = {
   }),
   soldierTypes: SEED_SOLDIER_TYPES.map(function (t) {
     return { 'المعرف': t[0], 'الاسم': t[1], 'الرتبة': t[2], 'تكلفة التجنيد': t[3], 'مدة التجنيد بالثواني': t[4], 'الغذاء في الدقيقة': t[5] };
+  }),
+  wallLevels: SEED_WALL_LEVELS.map(function (l) {
+    return { 'المستوى': l[0], 'الاسم': l[1], 'المتانة': l[2], 'مستوى الحكم المطلوب': l[3], 'تكلفة الترقية': l[4], 'مدة الترقية بالثواني': l[5], 'الوصف': l[6] };
   }),
   professions: SEED_PROFESSIONS.map(function (p) { return { 'المعرف': p[0], 'الاسم': p[1], 'الأيقونة': p[2], 'اللون': p[3] }; }),
   storage: SEED_STORAGE.concat(SEED_SUBSTORE_STORAGE, SEED_CENTRAL_STORAGE).map(function (s) { return { 'معرف المبنى': s[0], 'معرف المورد': s[1], 'السعة': s[2] }; }),

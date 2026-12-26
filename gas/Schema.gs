@@ -315,6 +315,20 @@ const TABLES = [
       DISABLED_COLUMN,
     ],
   },
+  // إضافة متانة السور (addWallStrength) / Wall strength addition
+  {
+    id: 'wallLevels', name: 'مستويات السور',
+    columns: [
+      { name: 'المستوى', field: 'level', type: 'number' },
+      { name: 'الاسم', field: 'name', type: 'string' },
+      { name: 'المتانة', field: 'strength', type: 'number' },
+      { name: 'مستوى الحكم المطلوب', field: 'governmentLevel', type: 'number' },
+      { name: 'تكلفة الترقية', field: 'cost', type: 'list' },
+      { name: 'مدة الترقية بالثواني', field: 'seconds', type: 'number' },
+      { name: 'الوصف', field: 'description', type: 'string' },
+      DISABLED_COLUMN,
+    ],
+  },
   // إضافة مستويات القرية (addVillageLevels) / Village levels addition
   {
     id: 'governmentLevels', name: 'مستويات الحكم',

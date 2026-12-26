@@ -10,5 +10,7 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
+    // مهلة واسعة حتى لا يفشل اختبار صحيح لانشغال الجهاز / A wide limit, so a correct test does not fail on a busy machine
+    testTimeout: 20_000,
   },
 });

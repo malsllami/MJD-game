@@ -18,6 +18,7 @@ import { gateSpots, marketGateEdges, SIDE_NAMES, wholeGates } from '../core/main
 import { checkClearing, clearingParcel, expansionQuota, isForestMode, runningClearings, waterTiles } from '../core/frontier';
 import { canalNetwork, isCanal } from '../core/irrigation';
 import { governmentLevel, governmentLevelOf, levelOf, levelRow } from '../core/levels';
+import { checkWallUpgrade, wallLevelOf, wallLevelRows } from '../core/wall-strength';
 import { isWatchTower, reachTiles } from '../core/outer-guard';
 import { buildSites, checkSite } from '../core/placement-guide';
 import { linkToCity, reservoirs } from '../core/reservoirs';
@@ -281,6 +282,11 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
       },
       recruit: (type) => {
         const result = session.recruit(type, Date.now());
+        if (result.ok) refresh(true);
+        return result;
+      },
+      strengthen: () => {
+        const result = session.strengthen(Date.now());
         if (result.ok) refresh(true);
         return result;
       },
@@ -779,6 +785,7 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
       ...(many && removable === line.length ? [{ id: 'line-remove', name: `إزالة الخط (${formatNumber(line.length)})`, icon: 'demolish' }] : []),
       ...(gate && whole.length === 1 ? [{ id: 'gate-widen', name: 'توسيعها إلى رئيسية', icon: 'shield' }] : []),
       ...(other ? [{ id: 'wall-swap', name: `تحويل إلى ${other.name}`, icon: other.model === 'gate' ? 'shield' : 'build' }] : []),
+      ...(rampart && wallLevelRows(defs, state, Date.now()).next ? [{ id: 'wall-strength', name: 'تدعيم السور كله', icon: 'shield' }] : []),
       ...(rampart && isWallSpaced(defs) && session.planBorder(Date.now()).moved ? [{ id: 'wall-border', name: 'إلى الحدود الجديدة', icon: 'shield' }] : []),
     ];
     const refund = isWallRoad(piece) ? 'طريق السور مجاني فلا تسترد إزالته شيئًا' : `الإزالة تسترد ${formatNumber(defs.world.demolishRefundPercent)}٪`;
@@ -786,6 +793,7 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
       radial.close();
       if (cmd.id === 'line-move' || cmd.id === 'piece-move') return setMode({ kind: 'line', edges: cmd.id === 'line-move' ? line : [edge], name: def.name });
       if (cmd.id === 'wall-border') return moveToBorder();
+      if (cmd.id === 'wall-strength') return previewStrength(at);
       if (cmd.id === 'gate-move') return setMode({ kind: 'gate', building: def, from: whole });
       if (cmd.id === 'gate-widen' || (cmd.id === 'wall-swap' && other?.model === 'gate')) {
         setMode({ kind: 'gate', building: gate ? def : other!, from: [] });
@@ -802,6 +810,20 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
       }
       refresh(true);
     });
+  }
+
+  /** تدعيم السور: الاسم والتكلفة والمدة قبل التأكيد / Strengthening the wall: its name, cost and time before confirming */
+  function previewStrength(at: { x: number; z: number }): void {
+    const { next } = wallLevelRows(defs, session.state, Date.now());
+    if (!next) return;
+    const check = checkWallUpgrade(defs, session.state, Date.now());
+    const detail = check.ok ? `${next.description} · ${formatDuration(next.seconds)} · ${costText(next.cost)}` : check.reason;
+    confirm.show(pointAbove(at, 0.6), `السور كله إلى ${next.name}`, detail, check.ok, () => {
+      const result = session.strengthen(Date.now());
+      confirm.hide();
+      toast.show(result.ok ? `بدأ تدعيم السور إلى ${next.name}` : result.reason);
+      refresh(true);
+    }, () => confirm.hide());
   }
 
   /** ملخص خطة نقل: ما ينتقل مجانًا وما يُبنى بثمنه وما يُزال / A move plan in brief: what moves for free, what is built at its price and what is removed */
@@ -1378,7 +1400,7 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     const operating = (b: { uid: string }) => statuses.get(b.uid)?.kind === 'operating';
     // البيت المسكون والمنشأة العاملة وحدهما يضيئان ليلًا / Only inhabited homes and working facilities are lit at night
     models.sync(state, now, (placed) => levelEra(levelOf(placed, now)), (placed) => (byId.get(placed.buildingId)?.housing ? (placed.residents ?? 1) > 0 : operating(placed)));
-    villageWall.sync(state, now, governmentLevel(defs, state).wallStyle);
+    villageWall.sync(state, now, governmentLevel(defs, state).wallStyle, wallLevelOf(state, now));
     roads.sync(state, now);
     waterways.sync(state, now, canalNetwork(state, defs, now).edges);
     animals.sync(state, defs, now);

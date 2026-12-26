@@ -38,6 +38,8 @@ export interface RawTables {
   marketPrices?: { resourceId: string; buyPrice: number | null; sellPrice: number | null }[];
   /** اختيارية: لا يرسلها خادم أقدم من إضافة الجيش / Optional: absent from servers older than the army addition */
   soldierTypes?: { id: string; name: string; rank: number | null; cost?: string[]; trainSeconds: number | null; foodPerMinute: number | null }[];
+  /** اختيارية: لا يرسلها خادم أقدم من إضافة متانة السور / Optional: absent from servers older than the wall strength addition */
+  wallLevels?: { level: number | null; name: string; strength: number | null; governmentLevel: number | null; cost?: string[]; seconds: number | null; description: string }[];
   /** اختيارية: لا يرسلها خادم أقدم من إضافة مستويات القرية / Optional: absent from servers older than the village levels addition */
   governmentLevels?: {
     level: number | null; name: string; stage: string; population: number | null; requiredBuildings?: string[]; upgradeCost?: string[];
@@ -289,6 +291,8 @@ export function assembleDefinitions(raw: RawTables, version: string): GameDefini
     marketPrices: (raw.marketPrices ?? []).filter((p) => p.resourceId).map((p) => ({ resourceId: p.resourceId, buyPrice: p.buyPrice ?? 0, sellPrice: p.sellPrice ?? 0 })),
     soldierTypes: [...(raw.soldierTypes ?? [])].filter((t) => t.id).sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0))
       .map((t) => ({ id: t.id, name: t.name, cost: parseAmounts(t.cost), trainSeconds: t.trainSeconds ?? 0, foodPerMinute: t.foodPerMinute ?? 0 })),
+    wallLevels: [...(raw.wallLevels ?? [])].filter((l) => l.level).sort((a, b) => a.level! - b.level!)
+      .map((l) => ({ level: l.level!, name: l.name, strength: l.strength ?? 0, governmentLevel: l.governmentLevel ?? 1, cost: parseAmounts(l.cost), seconds: l.seconds ?? 0, description: l.description })),
     governmentLevels: governmentLevels(raw.governmentLevels, stages),
     buildingLevels: buildingLevels(raw.buildingLevels),
     startBuildings: [...(raw.startBuildings ?? [])].sort(byOrder).map((r) => r.buildingId).filter((id) => raw.buildings.some((b) => b.id === id)),

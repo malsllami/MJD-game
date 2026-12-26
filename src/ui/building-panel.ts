@@ -15,6 +15,7 @@ import { buildingUpgradeCost, checkBuildingUpgrade, upgradeRequirements } from '
 import type { BuildingDef, PlacedBuilding } from '../core/types';
 import { armyFood, armySize, checkRecruit } from '../core/army';
 import { checkVolunteer } from '../core/civil-guard';
+import { checkWallUpgrade, isStrengthening, wallLevelRows } from '../core/wall-strength';
 import { weakPoints } from '../core/defence-report';
 import { postingOf, postsIn, type Posting } from '../core/garrison';
 import { inReach, isWatchTower, outerBuildings } from '../core/outer-guard';
@@ -44,6 +45,8 @@ export interface PanelActions {
   recruit(type: string): Check;
   /** متطوع جديد في الحراسة المدنية، أو إعادته إلى عمله / A new civil guard volunteer, or one returned to work */
   volunteer(change: 1 | -1): Check;
+  /** تدعيم السور كله مستوى واحدًا / Strengthen the whole wall one level */
+  strengthen(): Check;
   /** يعرض موضعًا على الخريطة / Shows a place on the map */
   show(x: number, z: number): void;
   /** خطة نموذج تخطيط للعرض، ثم معاينته على الأرض / A layout model's plan for showing, then its preview on the ground */
@@ -396,8 +399,28 @@ export class BuildingPanel {
     return `<dl class="stats">
         <div><dt>الجنود / الأسرّة</dt><dd>${formatNumber(armySize(state))} / ${formatNumber(beds.any + beds.guards)}</dd></div>
         <div><dt>غذاؤهم في الدقيقة</dt><dd>${formatNumber(Math.round(armyFood(state, defs) * 10) / 10)}</dd></div>
-      </dl>${hungry}${blocked}${table(['النوع', 'العدد', 'تجنيد'], rows)}${posted}
+      </dl>${hungry}${blocked}${table(['النوع', 'العدد', 'تجنيد'], rows)}${posted}${this.wallCard()}
       <p class="panel-note">التجهيز يُدفع مرة واحدة بلا راتب. المجند عامل من المساكن العامة يترك المهن نهائيًا. العمال المتفرغون: ${formatNumber(situation.labourers)}.</p>`;
+  }
+
+  /** متانة السور الآن، وما تضيفه الترقية التالية وتكلفتها / The wall's strength now, with what the next upgrade adds and costs */
+  private wallCard(): string {
+    const { defs, state, now } = this.context();
+    const { current, next } = wallLevelRows(defs, state, now);
+    if (!current) return '';
+    const name = (id: string) => defs.resources.find((r) => r.id === id)?.name ?? id;
+    const check = checkWallUpgrade(defs, state, now);
+    const running = isStrengthening(state, now);
+    const body = running && next
+      ? `<p class="panel-note">يُدعَّم إلى ${esc(next.name)} · ${formatDuration(Math.ceil((state.wallStrength!.completesAt - now) / 1000))}</p>`
+      : next
+        ? `<p class="panel-note">${esc(next.name)}: ${esc(next.description)}. المتانة ${formatNumber(next.strength)} · ${formatDuration(next.seconds)} · ${esc(Object.entries(next.cost).map(([id, n]) => `${formatNumber(n)} ${name(id)}`).join('، '))}</p>
+        ${check.ok ? '' : `<p class="panel-note warn">${esc(check.reason)}.</p>`}<button type="button" class="text-btn bp-main" data-strengthen ${check.ok ? '' : 'disabled'}>تدعيم السور كله</button>`
+        : '<p class="panel-note">بلغ أعلى متانة.</p>';
+    return `<h3>متانة السور والبوابات</h3><dl class="stats">
+        <div><dt>المستوى</dt><dd>${esc(current.name)}</dd></div>
+        <div><dt>المتانة</dt><dd>${formatNumber(current.strength)}</dd></div>
+      </dl>${body}`;
   }
 
   /** توزيع الجيش الآن، ومعه المتطوعون في نوبتهم / The army's posting now, with the volunteers on shift */
@@ -425,7 +448,7 @@ export class BuildingPanel {
     return `<dl class="stats">
         <div><dt>عدد الجنود</dt><dd>${formatNumber(armySize(state))}</dd></div>
         <div><dt>نقاط الضعف</dt><dd>${formatNumber(weak.length)}</dd></div>
-      </dl>${table(['الموقع', 'الموجود', 'المطلوب'], rows)}${list}`;
+      </dl>${table(['الموقع', 'الموجود', 'المطلوب'], rows)}${list}${this.wallCard()}`;
   }
 
   /** برج المراقبة: هل عليه رامٍ، وما يحميه من المباني خارج السور / The watch tower: whether an archer mans it, and the buildings it protects outside the wall */
@@ -591,6 +614,11 @@ export class BuildingPanel {
     const volunteer = t.closest<HTMLButtonElement>('[data-volunteer]')?.dataset.volunteer;
     if (volunteer) {
       const result = this.actions.volunteer(volunteer === '1' ? 1 : -1);
+      this.message = result.ok ? '' : result.reason;
+      return this.render(true);
+    }
+    if (t.closest('[data-strengthen]')) {
+      const result = this.actions.strengthen();
       this.message = result.ok ? '' : result.reason;
       return this.render(true);
     }

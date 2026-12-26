@@ -20,9 +20,9 @@ export function runningClearings(state: GameState, now: number) {
   return (state.clearings ?? []).filter((c) => now < c.completesAt);
 }
 
-/** الأعمال الجارية التي يحدها البناء المتزامن: إنشاء وترقية وقطع / Running work capped by concurrent builds: construction, upgrades and clearing */
+/** الأعمال الجارية التي يحدها البناء المتزامن: إنشاء وترقية وقطع وتدعيم السور / Running work capped by concurrent builds: construction, upgrades, clearing and strengthening the wall */
 export function activeWorks(state: GameState, now: number): number {
-  return state.buildings.filter((b) => isUnderConstruction(b, now) || isUpgrading(b, now)).length + runningClearings(state, now).length;
+  return state.buildings.filter((b) => isUnderConstruction(b, now) || isUpgrading(b, now)).length + runningClearings(state, now).length + Number((state.wallStrength?.completesAt ?? 0) > now);
 }
 
 /**

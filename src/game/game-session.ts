@@ -22,6 +22,7 @@ import { guardRoads } from '../core/road-guard';
 import { suggestCentre, type CentrePlan } from '../core/city-centre';
 import { planClearing, planGroupMove, type GroupMove } from '../core/group-move';
 import { planCentreMove, type CentreMove } from '../core/move-centre';
+import { checkWallUpgrade, strengthenWall } from '../core/wall-strength';
 import { closeGate, planGate, wholeGates, type GatePlan } from '../core/main-gates';
 import { layWallRoad } from '../core/wall-road';
 import { isRampart, spaceOldWall } from '../core/wall-spacing';
@@ -321,6 +322,17 @@ export class GameSession {
     const check = checkRecruit(defs, s, type, { labourers: tradesNow(s, defs, now)[defs.world.publicTrade] ?? 0, beds: soldierBedsNow(s, defs, now), barracks: hasBarracks(s, defs, now) });
     if (check.ok) {
       this.current = recruit(s, defs, type, now);
+      this.persist();
+    }
+    return check;
+  }
+
+  /** تدعيم السور كله مستوى واحدًا / Strengthen the whole wall one level */
+  strengthen(now: number): Check {
+    this.tick(now);
+    const check = checkWallUpgrade(this.defs, this.current, now);
+    if (check.ok) {
+      this.current = strengthenWall(this.defs, this.current, now);
       this.persist();
     }
     return check;

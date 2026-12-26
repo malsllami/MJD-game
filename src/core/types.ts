@@ -354,6 +354,18 @@ export interface SoldierType {
   foodPerMinute: number;
 }
 
+/** مستوى متانة السور كله / A strength level of the whole wall */
+export interface WallLevel {
+  level: number;
+  name: string;
+  strength: number;
+  /** أدنى مستوى حكم يسمح به / The lowest government level that allows it */
+  governmentLevel: number;
+  cost: Record<string, number>;
+  seconds: number;
+  description: string;
+}
+
 /** كل تعريفات اللعبة دفعة واحدة / Full game definitions bundle */
 export interface GameDefinitions {
   version: string;
@@ -379,6 +391,8 @@ export interface GameDefinitions {
   frontierResources: FrontierResource[];
   /** أنواع الجنود من أدنى رتبة إلى أعلاها؛ فارغة = لا جيش / Soldier types from the lowest rank up; empty = no army */
   soldierTypes: SoldierType[];
+  /** مستويات متانة السور تصاعديًا؛ فارغة = بلا ترقية / The wall's strength levels, ascending; empty = no upgrade */
+  wallLevels: WallLevel[];
 }
 
 /** مربع منطقي في شبكة العالم / Logical tile of the world grid */
@@ -485,6 +499,8 @@ export interface GameState {
   army?: Record<string, number>;
   recruits?: { type: string; completesAt: number }[];
   hungryMinutes?: number;
+  /** متانة السور كله: المستوى الذي بلغه أو يُرقّى إليه؛ غيابه يعني الأول / The whole wall's strength: the level reached or under way; absent means the first */
+  wallStrength?: { level: number; startedAt: number; completesAt: number };
   /** متطوعو الحراسة المدنية من العمال (يغيب بلا متطوعين) / The civil guard's volunteers among the labourers (absent without any) */
   civilGuard?: number;
   /** موضع محجوز لمركز المدينة الجديد حتى يُنقل إليه (يغيب إن لم يُحجز) / A site reserved for the city's new centre until it moves there (absent when none is) */
