@@ -84,7 +84,7 @@ describe('الغابة المحيطة / the surrounding forest', () => {
   });
 
   it('حصة مشتركة 16 للمستويات 1–3، ثم 4 مستقلة لكل مستوى لا يُضاف إليها المتبقي / a shared 16 for levels 1–3, then a separate 4 per level with no carry-over', () => {
-    expect(defs.governmentLevels.map((l) => l.expansionParcels)).toEqual([16, 16, 16, 4, 4, 4, 4]);
+    expect(defs.governmentLevels.map((l) => l.expansionParcels)).toEqual([16, 16, 16, ...Array(10).fill(4)]);
     // استنفاد الحصة الأولى في المستوى 1 يمنع القطع في المستويين 2 و3 / Using the first pool up at level 1 blocks levels 2 and 3
     const full = { ...start, clearedByPool: { early: 16 } };
     for (const level of [1, 2, 3]) {

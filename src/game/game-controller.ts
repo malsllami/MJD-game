@@ -395,7 +395,9 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     if (announce === 'stage') toast.show(`أصبحت ${defs.world.capitalName} ${stageById(defs, stage).name}! فُتحت مبانٍ جديدة وتوسعت الحدود`, 6000);
     else if (announce === 'level') {
       const row = governmentLevel(defs, session.state);
-      toast.show(`ارتقى ${governmentName} إلى «${row.name}»؛ يمكن ترقية المباني حتى المستوى ${formatNumber(row.maxBuildingLevel)}`, 6000);
+      // حين لا يرتفع حد المباني يُذكر وصف المستوى / When the buildings' cap does not rise, the level's description is told instead
+      const raised = row.maxBuildingLevel > (defs.governmentLevels[level - 2]?.maxBuildingLevel ?? 0);
+      toast.show(`ارتقى ${governmentName} إلى «${row.name}»؛ ${raised ? `يمكن ترقية المباني حتى المستوى ${formatNumber(row.maxBuildingLevel)}` : row.description}`, 6000);
     }
   }
 

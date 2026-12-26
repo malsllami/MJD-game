@@ -387,12 +387,25 @@ const SEED_GOVERNMENT_LEVELS = [
 ];
 
 /**
+ * إضافة المستويات 8–13 (addWorldLevels): مدينة تكبر حتى تصير عاصمة تتبعها قرى؛ المباني تبقى عند أقصى مستواها السابع
+ * Levels 8–13 addition: a city growing into a capital with villages under it; buildings stay at their top level, the seventh
+ */
+const SEED_WORLD_LEVELS = [
+  [8, 'مدينة عامرة', 'city', 750, 'central_storage, barracks', 'gold:3000, stone:2500, iron:800', 7, 'stone', 'تخرج أول فرقة استكشاف إلى القرى البعيدة'],
+  [9, 'مدينة منيعة', 'city', 900, 'military_command, watch_tower', 'gold:4200, stone:3300, iron:1100', 7, 'stone', 'جيش وأبراج تحمي المدينة وطرق القوافل'],
+  [10, 'حاضرة', 'city', 1100, 'foreign_ministry', 'gold:5500, stone:4200, iron:1500', 7, 'stone', 'علاقات أوسع مع القرى المجاورة'],
+  [11, 'حاضرة كبرى', 'city', 1300, 'finance_center', 'gold:7000, stone:5200, iron:2000', 7, 'stone', 'تجارة تصل إلى قرى أبعد'],
+  [12, 'عاصمة', 'city', 1550, 'governor_palace', 'gold:9000, stone:6500, iron:2600', 7, 'stone', 'عاصمة تتبعها القرى المنضمة'],
+  [13, 'عاصمة كبرى', 'city', 1800, 'alliance_house', 'gold:12000, stone:8000, iron:3400', 7, 'stone', 'أكبر المدن في العالم المعروف'],
+];
+
+/**
  * حصة التوسع لكل مستوى حكم: 16 قطعة 3 × 3 تتشاركها المستويات 1–3، ثم 4 قطع مستقلة لكل مستوى بعدها لا يُضاف إليها ما تبقى من غيرها
  * The expansion quota per government level: 16 parcels of 3 × 3 shared by levels 1–3, then 4 separate parcels per later level, never topped up from others
  */
-const SEED_EXPANSION_PARCELS = { 1: 16, 2: 16, 3: 16, 4: 4, 5: 4, 6: 4, 7: 4 };
+const SEED_EXPANSION_PARCELS = { 1: 16, 2: 16, 3: 16, 4: 4, 5: 4, 6: 4, 7: 4, 8: 4, 9: 4, 10: 4, 11: 4, 12: 4, 13: 4 };
 /** مجموعة حصة كل مستوى: المستويات 1–3 تتشارك حصة، وكل مستوى بعدها حصة مستقلة / Each level's pool: levels 1–3 share one, every later level has its own */
-const SEED_EXPANSION_POOLS = { 1: 'early', 2: 'early', 3: 'early', 4: 'level4', 5: 'level5', 6: 'level6', 7: 'level7' };
+const SEED_EXPANSION_POOLS = { 1: 'early', 2: 'early', 3: 'early', 4: 'level4', 5: 'level5', 6: 'level6', 7: 'level7', 8: 'level8', 9: 'level9', 10: 'level10', 11: 'level11', 12: 'level12', 13: 'level13' };
 
 /**
  * مستويات المباني: [المستوى، مضاعف الإنتاج، مضاعف السكان والعمال، نسبة تكلفة الترقية من تكلفة البناء، نسبة مدتها من مدة البناء، الطراز]
@@ -540,7 +553,7 @@ const SEED_ROWS = {
   professions: SEED_PROFESSIONS.map(function (p) { return { 'المعرف': p[0], 'الاسم': p[1], 'الأيقونة': p[2], 'اللون': p[3] }; }),
   storage: SEED_STORAGE.concat(SEED_SUBSTORE_STORAGE, SEED_CENTRAL_STORAGE).map(function (s) { return { 'معرف المبنى': s[0], 'معرف المورد': s[1], 'السعة': s[2] }; }),
   marketPrices: SEED_PRICES.map(function (p) { return { 'معرف المورد': p[0], 'سعر الشراء': p[1], 'سعر البيع': p[2] }; }),
-  governmentLevels: SEED_GOVERNMENT_LEVELS.map(function (l) {
+  governmentLevels: SEED_GOVERNMENT_LEVELS.concat(SEED_WORLD_LEVELS).map(function (l) {
     return {
       'المستوى': l[0], 'الاسم': l[1], 'المرحلة': l[2], 'السكان المطلوبون': l[3], 'المباني المطلوبة': l[4], 'تكلفة الترقية': l[5],
       'أقصى مستوى للمباني': l[6], 'طراز السور': l[7], 'الوصف': l[8], 'قطع التوسع': SEED_EXPANSION_PARCELS[l[0]], 'مجموعة التوسع': SEED_EXPANSION_POOLS[l[0]],
