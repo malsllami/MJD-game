@@ -23,9 +23,9 @@ const CALL_GAP: [number, number] = [9, 14];
 const WORK_GAP: [number, number] = [3, 5];
 /** ما يُترك من أول الملف وآخره، لأن الترميز يضيف صمتًا قصيرًا / What is skipped at a file's ends, since encoding adds a short silence */
 const TRIM = 0.06;
-/** الأذان، وما يبقى من أصوات المدينة أثناءه / The adhan, and what is left of the city's sounds meanwhile */
+/** الأذان؛ تسكت أصوات المدينة كلها أثناءه، وهذا زمن سكوتها بالثواني / The adhan; all the city's sounds fall silent for it, and this is how fast, in seconds */
 const ADHAN = 'adhan';
-const HUSHED = 0.3;
+const HUSH = 0.12;
 
 /** المشهد المسموع، والبوابة إن وُجدت / The audible scene, with the gate if there is one */
 export interface AudibleCity extends Scene {
@@ -128,7 +128,8 @@ export class CitySounds {
     const levels = loopLevels(scene, this.hours);
     for (const [name, gain] of this.loops) gain.gain.setTargetAtTime(levels[name], now, EASE);
     this.listenToGate(scene);
-    this.callToPrayer(scene, now);
+    // لا نداء ولا أداة بناء تبدأ أثناء الأذان / No call or building tool starts during the adhan
+    if (this.callToPrayer(scene, now)) return;
 
     if (now >= this.nextCall) {
       const calls = Object.entries(callLevels(scene, this.hours)) as [Call, number][];
@@ -143,20 +144,22 @@ export class CitySounds {
     }
   }
 
-  /** يُرفع الأذان من أقرب مسجد حين يدخل وقته، وتخفت المدينة حتى ينتهي؛ والمقطع نفسه يخفت تدريجيًا / The adhan rises from the nearest mosque when its time comes, the city hushed until it ends; the clip itself fades out */
-  private callToPrayer(scene: AudibleCity, now: number): void {
+  /** يُرفع الأذان من أقرب مسجد حين يدخل وقته، وتسكت كل الأصوات حتى ينتهي ثم تعود؛ والمقطع نفسه يخفت تدريجيًا. يعيد true ما دام الأذان مرفوعًا / The adhan rises from the nearest mosque when its time comes, every other sound silent until it ends, then returning; the clip itself fades out. Returns true while it is being called */
+  private callToPrayer(scene: AudibleCity, now: number): boolean {
     const { context, master } = this;
     const before = this.hour;
     this.hour = scene.hour;
     const buffer = this.buffers.get(ADHAN);
-    if (!context || !master || !buffer) return;
+    if (!context || !master || !buffer) return false;
     if (before !== null && now >= this.adhanEnds && scene.mosques.length && adhanDue(before, scene.hour, scene.prayers)) {
       const source = new AudioBufferSourceNode(context, { buffer });
       source.connect(new GainNode(context, { gain: MASTER * adhanLevel(scene, scene.mosques) })).connect(context.destination);
       source.start();
       this.adhanEnds = now + buffer.duration;
     }
-    master.gain.setTargetAtTime(now < this.adhanEnds ? MASTER * HUSHED : MASTER, now, EASE);
+    const calling = now < this.adhanEnds;
+    master.gain.setTargetAtTime(calling ? 0 : MASTER, now, calling ? HUSH : EASE);
+    return calling;
   }
 
   /** صرير البوابة عند بدء حركتها فقط / The gate creaks only as it starts to move */
