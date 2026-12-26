@@ -91,6 +91,8 @@ const FOREST_FRONTIER = {
   storeReach: 3,
   moreGatesLevel: 5,
   recentreDistance: 2,
+  centralStoreLevel: 7,
+  centralRefillPercent: 30,
   gateOpenHour: 5.5,
   gateCloseHour: 18.5,
   marketOpenHour: 6.5,
@@ -111,7 +113,7 @@ const MENU_CATEGORIES = {
   utilities: ['torch', 'wooden_wall', 'gate', 'irrigation_canal', 'village_garden', 'park', 'paving_stone', 'paving_sand', 'pond', 'stream'],
   transport: ['road', 'paved_road', 'port', 'airport', 'train_station'],
   housing: ['houses', 'tent', 'apartments', 'farmers_house', 'carpenters_house', 'smiths_house', 'miners_house', 'traders_house', 'herders_house'],
-  economy: ['market', 'bank', 'farm_storage', 'materials_storage', 'wood_storage', 'stone_storage', 'metal_storage', 'water_storage'],
+  economy: ['market', 'bank', 'farm_storage', 'materials_storage', 'wood_storage', 'stone_storage', 'metal_storage', 'water_storage', 'central_storage'],
   government: ['development_center', 'engineering_office', 'village_center', 'governor_palace', 'finance_center', 'police', 'civil_defense', 'hospital',
     'school', 'research_center', 'barracks', 'military_base', 'military_command', 'foreign_ministry', 'alliance_house'],
 };
@@ -221,6 +223,7 @@ const SEED_BUILDINGS = [
   ['stone_storage', 'مخزن الحجارة', 'economy', 'plain, coast, plateau, desert', 40, '', 'village', 0, 'storage-stone', true, ''],
   ['metal_storage', 'مخزن المعادن', 'economy', 'plain, coast, plateau, desert', 50, '', 'village', 0, 'storage-metal', true, ''],
   ['water_storage', 'مخزن المياه', 'economy', 'plain, coast, plateau, desert', 40, '', 'village', 0, 'storage-water', true, ''],
+  ['central_storage', 'المخزن المركزي', 'economy', 'plain, coast, plateau, desert', 120, '', 'village', 0, 'storage-central', true, ''],
 ];
 
 /** مباني إضافة الري وتكاليفها / The irrigation addition's buildings and costs */
@@ -236,6 +239,15 @@ const SEED_SUBSTORE_COSTS = [
 const SEED_SUBSTORE_STORAGE = [
   ['wood_storage', 'wood', 3000], ['stone_storage', 'stone', 3000], ['metal_storage', 'iron', 1500], ['metal_storage', 'copper', 800],
   ['metal_storage', 'silver', 800], ['water_storage', 'water', 2000],
+];
+
+/** المخزن المركزي: معرفه وتكلفته وسعته / The central store: its id, cost and capacity */
+const SEED_CENTRAL_ID = 'central_storage';
+const SEED_CENTRAL_COSTS = [['central_storage', 'wood', 800], ['central_storage', 'stone', 1200]];
+const SEED_CENTRAL_STORAGE = [
+  ['central_storage', 'food', 8000], ['central_storage', 'water', 6000], ['central_storage', 'wood', 8000], ['central_storage', 'stone', 8000],
+  ['central_storage', 'iron', 4000], ['central_storage', 'copper', 3000], ['central_storage', 'silver', 3000], ['central_storage', 'gold', 10000],
+  ['central_storage', 'oil', 2000],
 ];
 
 /** المهن: [المعرف، الاسم، الأيقونة، اللون] / Trades: [id, name, icon, colour] */
@@ -267,6 +279,7 @@ const SEED_JOBS = {
   torch: ['', 0, 0, ''], paving_stone: ['', 0, 0, ''], paving_sand: ['', 0, 0, ''], irrigation_canal: ['', 0, 0, ''],
   engineering_office: ['', 0, 0, ''], foreign_ministry: ['', 0, 0, ''], alliance_house: ['', 0, 0, ''],
   wood_storage: ['', 0, 0, 'lumber_camp'], stone_storage: ['', 0, 0, 'stone_prospector'], metal_storage: ['', 0, 0, 'blacksmith'], water_storage: ['', 0, 0, 'well'],
+  central_storage: ['', 0, 0, ''],
 };
 
 /**
@@ -284,6 +297,7 @@ const SEED_ZONES = {
   farm: 'agricultural', livestock: 'agricultural',
   engineering_office: 'administrative', foreign_ministry: 'administrative', alliance_house: 'administrative',
   wood_storage: 'storage', stone_storage: 'storage', metal_storage: 'storage', water_storage: 'storage',
+  central_storage: 'administrative',
 };
 
 /** مباني إضافة الاقتصاد الحي / Buildings of the living economy addition */
@@ -454,7 +468,7 @@ const SEED_ROWS = {
     ['military_base', 'stone', 1500], ['military_base', 'iron', 600], ['military_base', 'gold', 800],
     ['development_center', 'stone', 200], ['development_center', 'wood', 150], ['development_center', 'gold', 200],
     ['military_command', 'stone', 600], ['military_command', 'iron', 200], ['military_command', 'gold', 400],
-  ].concat(SEED_RESOURCE_COSTS, SEED_DEPOSIT_COSTS, SEED_PRIMITIVE_COSTS, SEED_ECONOMY_COSTS, SEED_MENU_COSTS, SEED_IRRIGATION_COSTS, SEED_SUBSTORE_COSTS)),
+  ].concat(SEED_RESOURCE_COSTS, SEED_DEPOSIT_COSTS, SEED_PRIMITIVE_COSTS, SEED_ECONOMY_COSTS, SEED_MENU_COSTS, SEED_IRRIGATION_COSTS, SEED_SUBSTORE_COSTS, SEED_CENTRAL_COSTS)),
   buildingProduction: amounts_('الكمية في الدقيقة', [
     ['farm', 'food', 30], ['lumber_camp', 'wood', 24], ['mine', 'stone', 18], ['mine', 'iron', 8], ['oil_field', 'oil', 6],
     ['port', 'gold', 30], ['port', 'food', 10], ['water_desal', 'water', 25], ['power_plant', 'power', 25],
@@ -479,7 +493,7 @@ const SEED_ROWS = {
     };
   }),
   professions: SEED_PROFESSIONS.map(function (p) { return { 'المعرف': p[0], 'الاسم': p[1], 'الأيقونة': p[2], 'اللون': p[3] }; }),
-  storage: SEED_STORAGE.concat(SEED_SUBSTORE_STORAGE).map(function (s) { return { 'معرف المبنى': s[0], 'معرف المورد': s[1], 'السعة': s[2] }; }),
+  storage: SEED_STORAGE.concat(SEED_SUBSTORE_STORAGE, SEED_CENTRAL_STORAGE).map(function (s) { return { 'معرف المبنى': s[0], 'معرف المورد': s[1], 'السعة': s[2] }; }),
   marketPrices: SEED_PRICES.map(function (p) { return { 'معرف المورد': p[0], 'سعر الشراء': p[1], 'سعر البيع': p[2] }; }),
   governmentLevels: SEED_GOVERNMENT_LEVELS.map(function (l) {
     return {

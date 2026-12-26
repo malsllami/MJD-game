@@ -353,6 +353,24 @@ function looks(manner: Manner, grown = manner === 'najdi'): LookSet {
         water: { x: 0, z: 0, size: 5 },
       }),
     ],
+    'storage-central': [
+      // بيت مال كبير: قاعة ببرجين وفناء مسور فيه صوامع وصناديق، أكبر من كل مخزن فرعي / A great store: a hall with two towers and a walled yard of silos and crates, larger than any sub-store
+      building(n('storage-central'), {
+        base: [{ kind: 'block', x: 0, y: 0, z: 0, w: 8, h: 0.22, d: 7.8, round: 0.3, color: STONE, surface: 'stone' }, ...lowWall(manner, -2.6, 3.5, 2.6, true, 1.2), ...lowWall(manner, 2.6, 3.5, 2.6, true, 1.2), ...lowWall(manner, -3.8, 1.6, 3.6, false, 1.2), ...lowWall(manner, 3.8, 1.6, 3.6, false, 1.2)],
+        walls: [
+          ...plain(manner, { x: 0, z: -1.9, w: 5, h: 4.1, d: 3.4 }), ...door(manner, 0, -0.15, 0, 1.8, 2.6),
+          // باب تحميل ونافذتان في الظهر، فلا يبدو أصم حين يواجه طريقًا خلفه / A loading door and two windows at the back, so it is not blank when it faces a road behind it
+          ...door(manner, 0, -3.6, Math.PI, 1.5, 2.2), ...[-1.6, 1.6].flatMap((x) => windowFrame(manner, x, 1.6, -3.6, Math.PI)),
+          ...squareTower(manner, -3, -2.2, 1.9, 6), ...squareTower(manner, 3, -2.2, 1.9, 6),
+          ...[-2.6, 2.6].flatMap((x): Shape[] => [
+            { kind: 'turned', x, y: 0.2, z: 1.5, sides: 14, color: MUD, profile: [[0, 0.95], [1.7, 0.92], [2.3, 0.7], [2.7, 0.3], [2.95, 0]] },
+            { kind: 'plate', outline: 'arch', x, y: 0.2, z: 2.42, w: 0.6, h: 1, d: 0.18, color: WOOD, surface: 'wood' },
+          ]),
+        ],
+        panes: [-1.6, 1.6].map((x) => windowPane(x, 1.6, -3.6, Math.PI)),
+        detail: [crate(-1, 1.2, 0.8), crate(-1, 1.2, 0.6, 0.76), crate(1, 0.9, 0.8), jar(1.1, 2, 0.9), jar(-1.2, 2.2, 0.8)],
+      }),
+    ],
     utility: [building(n('utility'), { base: [{ kind: 'block', x: 0, y: 0, z: 0, w: 7.6, h: 0.5, d: 6.4, round: 0.4, color: STONE, surface: 'stone' }], walls: [...squareTower(manner, -1.9, -0.6, 3, 6), ...plain(manner, { x: 1.8, z: -0.8, w: 3.4, h: 3, d: 3.6 }), ...door(manner, 1.8, 0.95)], detail: [jar(3.2, 2, 1, 0.5), jar(2.5, 2.3, 0.8, 0.5)] })],
 
     pond: [building(n('pond'), { detail: [...pondShore()], water: { x: 0, z: 0, size: 7.4 } })],

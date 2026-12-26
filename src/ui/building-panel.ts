@@ -5,7 +5,8 @@
 // government (nation, upgrade, army), housing (residents and trade), work buildings (workers and output), the development centre
 // (tasks), the market (buying and selling), stores (amounts and capacity), plus a "building" tab to move and demolish
 
-import { buildingStatus, capacityAt, isRoad, isUnderConstruction, netRates, stageById, staffingAt, unlockGaps, type Check, richnessOf, movePercent, isFertile } from '../core/economy';
+import { isCentralStore, type Tiers } from '../core/central-store';
+import { buildingStatus, capacityAt, isRoad, isUnderConstruction, netRates, stageById, staffingAt, unlockGaps, type Check, richnessOf, movePercent, isFertile, stockTiers } from '../core/economy';
 import { checkTrade, CURRENCY, hasMarket, type Side } from '../core/market';
 import { factorsOf, governmentLevel, housingAt, isUpgradable, isUpgrading, levelOf, levelRow } from '../core/levels';
 import { expansionQuota } from '../core/frontier';
@@ -359,11 +360,21 @@ export class BuildingPanel {
     const { defs, state, now } = this.context();
     const caps = capacityAt(state, defs, now);
     const running = buildingStatus(placed, state, defs, now).kind === 'operating';
+    const tiers = stockTiers(state, defs, now);
+    if (tiers && isCentralStore(def)) return this.centralTab(tiers, running);
     const rows = Object.entries(def.storage).map(([id, n]) => {
       const r = defs.resources.find((x) => x.id === id);
       return [`${icon(r?.icon ?? id)} ${esc(r?.name ?? id)}`, formatNumber(Math.floor(state.resources[id] ?? 0)), formatNumber(caps[id]), `+${formatNumber(n * factorsOf(defs, placed, now).production)}`];
     });
     return `${running ? '' : '<p class="panel-note warn">المخزن لا يعمل الآن فلا تُحسب سعته.</p>'}${table(['المورد', 'المخزون', 'سعة الدولة', 'يضيف هذا المخزن'], rows)}`;
+  }
+
+  /** المخزن المركزي: ما فيه، وما في الفرعية، ومتى ينتقل / The central store: what it holds, what the sub-stores hold, and when stock moves */
+  private centralTab(tiers: Record<string, Tiers>, running: boolean): string {
+    const { defs } = this.context();
+    const amount = (n: number, cap: number) => `${formatNumber(Math.floor(n))}${Number.isFinite(cap) ? ` / ${formatNumber(cap)}` : ''}`;
+    const rows = defs.resources.filter((r) => tiers[r.id]).map((r) => { const t = tiers[r.id]; return [`${icon(r.icon)} ${esc(r.name)}`, amount(t.central, t.centralCap), amount(t.sub, t.subCap)]; });
+    return `${running ? '' : '<p class="panel-note warn">المخزن لا يعمل الآن فلا يدخله فائض. ما فيه محفوظ ويُصرف منه.</p>'}<p class="panel-note">يدخله ما زاد عن سعة المخازن الفرعية، ويزودها حين يهبط المورد فيها عن ${formatNumber(defs.world.centralRefillPercent)}٪ من سعتها.</p>${table(['المورد', 'المركزي', 'الفرعية'], rows)}`;
   }
 
   /**

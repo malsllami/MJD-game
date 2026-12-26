@@ -31,4 +31,10 @@ export class Toast {
     clearTimeout(this.timer);
     this.timer = window.setTimeout(() => (this.el.hidden = true), ms);
   }
+
+  /** إخفاء الرسالة حين ينفذ اللاعب ما تطلبه / Hide the message once the player has done what it asks */
+  hide(): void {
+    clearTimeout(this.timer);
+    this.el.hidden = true;
+  }
 }

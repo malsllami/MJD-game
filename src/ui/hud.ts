@@ -5,6 +5,7 @@
 
 import type { GateState } from '../core/day-cycle';
 import type { GameDefinitions, GameState } from '../core/types';
+import type { Tiers } from '../core/central-store';
 import { APP_CONFIG } from '../config/app.config';
 import { formatCompact, formatDualDate, formatNumber } from '../utils/format';
 import { esc } from '../utils/html';
@@ -140,7 +141,7 @@ export function createHud(root: HTMLElement, defs: GameDefinitions, actions: Hud
  * تحديث شريط الموارد: المخزون مقرّبًا للأسفل، وصافي الإنتاج في الدقيقة بإشارته إن وُجد
  * Refresh the resource bar: stock floored, plus signed net output per minute when non-zero
  */
-export function renderResources(root: HTMLElement, defs: GameDefinitions, state: GameState, rates: Record<string, number>, caps: Record<string, number>): void {
+export function renderResources(root: HTMLElement, defs: GameDefinitions, state: GameState, rates: Record<string, number>, caps: Record<string, number>, tiers: Partial<Record<string, Tiers>> | null): void {
   const el = root.querySelector<HTMLElement>('[data-resources]');
   if (!el) return;
   const list = defs.resources.map((r) => {
@@ -154,6 +155,7 @@ export function renderResources(root: HTMLElement, defs: GameDefinitions, state:
       <b>${formatNumber(stock)}</b>
       <small class="${stock >= cap ? 'full' : ''}">${Number.isFinite(cap) ? `السعة ${formatNumber(cap)}` : 'بلا حد'}</small>
       <i class="${n > 0 ? 'pos' : n < 0 ? 'neg' : ''}">${n ? `${n > 0 ? '+' : '−'}${formatNumber(Math.abs(n))} في الدقيقة` : 'ثابت'}</i>
+      ${tiers?.[r.id] ? `<small class="tiers"><span>الفرعية ${formatNumber(stock - Math.floor(tiers[r.id]!.central))}</span><span>المركزي ${formatNumber(Math.floor(tiers[r.id]!.central))}</span></small>` : ''}
     </div>`).join('');
   liveHtml(root.querySelector<HTMLElement>('[data-resource-list]')!, all);
   const html = list

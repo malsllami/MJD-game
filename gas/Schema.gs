@@ -90,6 +90,9 @@ const WORLD_SETTINGS = [
   { key: 'مستوى فتح بقية البوابات', field: 'moreGatesLevel', type: 'number', description: 'مستوى الحكم الذي تُفتح عنده بوابة رئيسية لكل جهة من الجهات الأربع؛ البوابة الأولى متاحة من البداية' },
   // إضافة نقل المركز (addCityCentre) / City centre addition
   { key: 'مسافة اقتراح نقل المركز', field: 'recentreDistance', type: 'number', description: 'أقل فرق بالمربعات بين مبنى الحكم ووسط المدينة المسوّرة يظهر معه اقتراح نقل المركز' },
+  // إضافة المخزن المركزي (addCentralStore) / Central store addition
+  { key: 'مستوى فتح المخزن المركزي', field: 'centralStoreLevel', type: 'number', description: 'مستوى الحكم الذي يُفتح عنده بناء المخزن المركزي' },
+  { key: 'حد تزويد المخازن الفرعية', field: 'centralRefillPercent', type: 'number', description: 'حين يهبط المورد في المخازن الفرعية عن هذه النسبة المئوية من سعتها يزودها المخزن المركزي' },
   // إضافة يوم المدينة (addDayCycle): تحرك المشهد فقط ولا تغيّر الإنتاج / City day addition: moves the scene only, never production
   { key: 'ساعة فتح البوابة', field: 'gateOpenHour', type: 'number', description: 'ساعة فتح بوابة السور في يوم اللعبة من 0 إلى 24؛ 5.5 تعني الخامسة والنصف' },
   { key: 'ساعة إغلاق البوابة', field: 'gateCloseHour', type: 'number', description: 'ساعة بدء إغلاق بوابة السور؛ تنتظر العائدين نصف ساعة على الأكثر' },

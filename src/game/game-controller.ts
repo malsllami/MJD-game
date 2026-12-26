@@ -11,7 +11,7 @@ import {
   buildingAt, buildingStatus, checkMove, checkPlacement, cornerPath, costShare, depositAt, edgeTiles, housingCapacity, isRoad,
   autoRoadPath, capacityAt, edgeCorners, isSettlementTile, isUnderConstruction, isWall, netRates, placeWallPath, wallAt, nextStage, pathEdges, placeRoadPath, roadAt, stageById, surveyCost, tileKey, annexCost, knownDeposits, isTorch, movePercent, PAVING_MODELS, checkTorch, torchNear, torchPoint, wallLine, innerWalls,
   hubCorners,
-  foundingPlace,
+  foundingPlace, stockTiers,
 } from '../core/economy';
 import { fixedReason, onCentreSite, sameKind, type GroupMove } from '../core/group-move';
 import { gateSpots, marketGateEdges, SIDE_NAMES, wholeGates } from '../core/main-gates';
@@ -510,6 +510,7 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     ghost.show(partsFor(styleOf(b), `preview-${b.id}`, era()), tile, check.ok ? 'ok' : 'bad');
     const roadText = autoRoad.length ? ` · طريق تلقائي ${formatNumber(planned!.placed)} قطعة (${costText(roadCost)})` : '';
     const detail = check.ok ? `${formatDuration(b.buildSeconds)} · ${costText(b.cost)}${roadText}` : (planned?.stoppedBy ?? check.reason);
+    toast.hide();
     confirm.show(labelAbove(tile.x, tile.z, 0.6), b.name, detail, check.ok, () => tryBuild(b, tile, autoRoad), clearPreview);
   }
 
@@ -702,6 +703,7 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
   function previewTorch(torch: BuildingDef, at: { x: number; z: number }, movingUid?: string): void {
     const check = checkTorch(defs, session.state, torch, at, Date.now(), movingUid);
     const detail = check.ok ? (movingUid ? 'نقل بلا تكلفة' : `${formatDuration(torch.buildSeconds)} · ${costText(torch.cost)}`) : check.reason;
+    toast.hide();
     confirm.show(pointAbove(at, 0.45), movingUid ? `نقل ${torch.name}` : torch.name, detail, check.ok, () => {
       const result = session.placeTorch(torch, at, Date.now(), movingUid);
       if (!result.ok) return toast.show(result.reason);
@@ -991,6 +993,7 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     const check = moving.ok ? checkSite(defs, world, session.state, def, tile, Date.now(), formatNumber, uid) : moving;
     ghost.show(partsFor(styleOf(def), uid, levelEra(levelOf(placed, Date.now()))), tile, check.ok ? 'ok' : 'bad');
     const detail = check.ok ? `تكلفة النقل ${costText(costShare(def.cost, movePercent(defs, session.state, Date.now()))) || 'مجانًا'}` : check.reason;
+    toast.hide();
     confirm.show(labelAbove(tile.x, tile.z, 0.6), `نقل ${def.name}`, detail, check.ok, () => {
       const result = session.move(uid, tile, Date.now());
       toast.show(result.ok ? 'نُقل المبنى إلى موقعه الجديد' : result.reason);
@@ -1413,7 +1416,7 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     if (force || now - lastHud >= HUD_MS) {
       lastHud = now;
       refreshAllowed();
-      renderResources(root, defs, state, netRates(state, defs, now), capacityAt(state, defs, now));
+      renderResources(root, defs, state, netRates(state, defs, now), capacityAt(state, defs, now), stockTiers(state, defs, now));
       renderCivic(root, stageById(defs, state.stage).name, state.population, housingCapacity(state, defs, now), nextStage(defs, state.stage));
       renderClock(root, game.dayNight.dayFraction, cityDay.gate ? cityDay.gateState.state : null);
       buildBar.update(state, now);

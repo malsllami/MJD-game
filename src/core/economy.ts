@@ -14,7 +14,8 @@ import { activeWorks, isForestMode, settleClearings } from './frontier';
 import { canalNetwork, irrigationFactor, isCanal } from './irrigation';
 import { reservoirWater, waterResource } from './reservoirs';
 import { isWallRoad } from './wall-road';
-import { factorsOf, housingAt } from './levels';
+import { factorsOf, governmentLevelOf, housingAt } from './levels';
+import { balance, hasCentralStore, isCentralStore, subCapacities, tiersOf, type Tiers } from './central-store';
 import { addCapped, capacities, seedResidents, settle, staffing } from './workforce';
 
 /** مفتاح مربع أو زاوية / Tile or corner key */
@@ -150,6 +151,7 @@ export function unlockGaps(def: BuildingDef, state: GameState, defs: GameDefinit
   const required = stageById(defs, def.stage);
   if (required.order > stageById(defs, state.stage).order) gaps.push(`ترقية الدولة إلى ${required.name}`);
   if (def.requiresTech) gaps.push('بحث لم يُنجز بعد');
+  if (isCentralStore(def) && governmentLevelOf(defs, state) < defs.world.centralStoreLevel) gaps.push(`مستوى الحكم ${defs.world.centralStoreLevel}`);
   if (Math.floor(state.population) < def.requiredPopulation) gaps.push(`${def.requiredPopulation} نسمة`);
   const built = builtIds(state, now);
   for (const id of def.requiredBuildings) if (!built.has(id)) gaps.push(defs.buildings.find((b) => b.id === id)?.name ?? id);
@@ -744,6 +746,9 @@ export function capacityAt(state: GameState, defs: GameDefinitions, now: number)
   return capacities(defs, state.buildings, new Map(defs.buildings.map((b) => [b.id, b])), runner(state, defs, now), (b) => factorsOf(defs, b, now).production);
 }
 
+/** المخزون على طبقتيه الآن، أو null بلا مخزن مركزي / The stock in its two tiers now, or null without a central store */
+export const stockTiers = (state: GameState, defs: GameDefinitions, now: number): Record<string, Tiers> | null => tiersOf(state, defs, capacityAt(state, defs, now), runner(state, defs, now), now);
+
 /** خيارات التحقق للنقل / Check options used when moving */
 interface PlacementOptions {
   ignoreUid?: string;
@@ -761,6 +766,7 @@ export function checkPlacement(defs: GameDefinitions, world: World, state: GameS
   if (!opts.alreadyBuilt) {
     const gaps = unlockGaps(building, state, defs, now);
     if (gaps.length) return { ok: false, reason: `${building.name} مقفل؛ يحتاج: ${gaps.join('، ')}` };
+    if (isCentralStore(building) && hasCentralStore(state, defs)) return { ok: false, reason: 'في المدينة مخزن مركزي؛ رقِّه بدل بناء ثانٍ' };
   }
   if (isSettlementTile(state, tile.x, tile.z)) return { ok: false, reason: 'هذا المربع يشغله مبنى الحكم' };
   if (state.centreSite && reservedForCentre(state, tile.x, tile.z)) return { ok: false, reason: 'هذا الموقع محجوز لمركز المدينة الجديد' };
@@ -874,6 +880,8 @@ export function advance(state: GameState, defs: GameDefinitions, world: World, n
   // حفظ أقدم بلا سكان لكل مسكن يُوزَّع سكانه أولًا / An older save without per-home residents is spread first
   let buildings = seedResidents(state.buildings, byId, state.population);
   const water = waterResource(defs);
+  const central = hasCentralStore(state, defs);
+  let held = state.central ?? {};
 
   for (let from = state.lastTick; from < now; from += STEP_MS) {
     const to = Math.min(now, from + STEP_MS);
@@ -898,13 +906,16 @@ export function advance(state: GameState, defs: GameDefinitions, world: World, n
     }
     // المسطحات الموصولة تزيد الماء بقدر مساحتها / Joined water bodies add water by their size
     if (water) resources[water] = addCapped(resources[water] ?? 0, reservoirWater(current, defs, to) * ((to - from) / MINUTE_MS), caps[water] ?? Infinity);
+    // الفائض إلى المخزن المركزي، ومنه تُزوَّد الفرعية عند النقص / The surplus goes to the central store, which refills the sub-stores when short
+    if (central) held = balance(resources, held, caps, subCapacities(defs, buildings, byId, active, to), defs.world.centralRefillPercent);
     // السكان يتجهون نحو سعة المساكن العاملة / Residents move toward the capacity of operating homes
     const change = defs.world.populationGrowthPerMinute * ((to - from) / MINUTE_MS);
     buildings = settle(buildings, byId, (b) => (active(b) ? housingAt(byId.get(b.buildingId)!, factor(b).population) : 0), change);
   }
   const population = buildings.reduce((sum, b) => sum + (b.residents ?? 0), 0);
   // قطع الغابة المكتمل ينضم للدولة / Completed forest clearings join the nation
-  return withPonds(settleClearings({ ...state, buildings, resources, population, lastTick: now }, defs, world, now), world);
+  const { central: _held, ...rest } = state;
+  return withPonds(settleClearings({ ...rest, ...(central ? { central: held } : {}), buildings, resources, population, lastTick: now }, defs, world, now), world);
 }
 
 /** برك العالم التي صارت داخل الدولة / The world's ponds now inside the nation */

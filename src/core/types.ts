@@ -91,6 +91,10 @@ export interface WorldSettings {
   moreGatesLevel: number;
   /** أقل فرق بالمربعات بين المركز ووسط المدينة يستحق اقتراح نقله / The least distance in tiles between the centre and the city's middle worth suggesting a move */
   recentreDistance: number;
+  /** مستوى الحكم الذي يُفتح عنده المخزن المركزي / The government level that opens the central store */
+  centralStoreLevel: number;
+  /** النسبة المئوية من سعة المخازن الفرعية التي يزودها المركزي عند الهبوط عنها / The percent of the sub-stores' capacity below which the central store refills them */
+  centralRefillPercent: number;
   /** ساعات البوابة والسوق في يوم اللعبة (0 إلى 24)، للمشهد فقط / Gate and market hours in the game day (0 to 24), for the scene only */
   gateOpenHour: number;
   gateCloseHour: number;
@@ -436,6 +440,8 @@ export interface GameState {
   clearedParcels?: number;
   /** قطع الغابة المكتملة لكل حصة توسع / Completed forest parcels per expansion pool */
   clearedByPool?: Record<string, number>;
+  /** كم من كل مورد في resources موجود في المخزن المركزي (يغيب بلا مخزن مركزي) / How much of each resource in resources lies in the central store (absent without one) */
+  central?: Record<string, number>;
   /** موضع محجوز لمركز المدينة الجديد حتى يُنقل إليه (يغيب إن لم يُحجز) / A site reserved for the city's new centre until it moves there (absent when none is) */
   centreSite?: { x: number; z: number };
   /** موضع القصر عند التأسيس، يُحفظ حين يُنقل لأول مرة؛ منه تُقاس شبكة قطع الغابة (يغيب ما دام في مكانه) / The palace's founding place, kept the first time it moves; the forest parcel grid is measured from it (absent while it has not moved) */

@@ -73,6 +73,9 @@ button:focus-visible { outline: 2px solid var(--gold-soft); outline-offset: 2px;
 .res-all small { color: var(--ink-soft); font-size: 11px; }
 .res-all small.full { color: #f0c477; font-weight: 700; }
 .res-all i { font-style: normal; font-size: 11px; text-align: end; }
+/* الطبقتان: سطر كامل بعرض البطاقة / The two tiers: a full row across the card */
+.res-all .tiers { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: 6px; }
+.res-all .tiers span { font-weight: 400; white-space: nowrap; }
 .res span { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
 .res .ico { color: var(--c); }
 .res b { font-size: 13px; }
@@ -278,7 +281,7 @@ button:focus-visible { outline: 2px solid var(--gold-soft); outline-offset: 2px;
 
 /* ===== شريط تأكيد البناء / Build confirmation bar ===== */
 .confirm-bar {
-  position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px;
+  position: absolute; left: 0; top: 0; z-index: 4; display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 12px;
   border-radius: 16px; background: rgba(14, 26, 30, 0.92); border: 1px solid var(--line); white-space: nowrap;
 }
 /* شريط التأكيد المثبت أسفل الشاشة (للطرق) / The bottom-docked confirmation bar (for roads) */
@@ -324,7 +327,9 @@ button:focus-visible { outline: 2px solid var(--gold-soft); outline-offset: 2px;
   display: flex; gap: 10px; align-items: center; padding: 9px 16px; border-radius: 14px; font-size: 13px;
   background: rgba(15, 20, 26, 0.82); border: 1px solid rgba(255, 255, 255, 0.12); backdrop-filter: blur(8px);
 }
-.toast .text-btn { flex: none; border-color: var(--gold); color: var(--gold-soft); min-height: 36px; }
+/* نص الإشعار لا يستقبل اللمس، فلا يحجب زرًا تحته؛ زره وحده يستقبله / The message text takes no touches, so it never blocks a button beneath; only its own button does */
+#hud > .toast { pointer-events: none; }
+.toast .text-btn { pointer-events: auto; flex: none; border-color: var(--gold); color: var(--gold-soft); min-height: 36px; }
 .toast i { width: 8px; height: 8px; flex: none; border-radius: 50%; background: #7ee0a1; box-shadow: 0 0 10px #7ee0a1; }
 .panel-collapsed .toast { left: 50%; }
 
