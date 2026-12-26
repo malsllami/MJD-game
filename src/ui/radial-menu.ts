@@ -14,8 +14,14 @@ export interface RadialContent {
   commands: ContextCommand[];
 }
 
+/** نصف زر الأمر مع هامش بالبكسل / Half a command button plus a margin, in pixels */
+const BUTTON_HALF = 38;
+/** ارتفاع العنوان تحت الأوامر بالبكسل / The title's height below the commands, in pixels */
+const LABEL_ROOM = 44;
+
 export class RadialMenu {
   private anchor: Vector3 | null = null;
+  private reach = 0;
   private commands: ContextCommand[] = [];
   private onCommand: (cmd: ContextCommand) => void = () => {};
 
@@ -38,6 +44,7 @@ export class RadialMenu {
     this.commands = content.commands;
     this.onCommand = onCommand;
     const radius = this.isMobile() ? APP_CONFIG.radialMenu.radiusMobile : APP_CONFIG.radialMenu.radiusDesktop;
+    this.reach = radius;
     const n = content.commands.length;
     // الأمر الأول في الأعلى، والبقية بالتساوي مع اتجاه عقارب الساعة / First command on top, rest clockwise
     const buttons = content.commands
@@ -65,7 +72,10 @@ export class RadialMenu {
     if (!this.anchor) return;
     const p = this.project(this.anchor);
     this.el.style.visibility = p.visible ? 'visible' : 'hidden';
-    this.el.style.left = `${p.x}px`;
-    this.el.style.top = `${p.y}px`;
+    // القائمة تبقى كاملة داخل الشاشة ولو كان العنصر عند حافتها / The menu stays fully on screen even when its item is at the edge
+    const room = this.reach + BUTTON_HALF;
+    const fit = (v: number, size: number, below = 0) => (size > room * 2 + below ? Math.min(Math.max(v, room), size - room - below) : (size - below) / 2);
+    this.el.style.left = `${fit(p.x, window.innerWidth)}px`;
+    this.el.style.top = `${fit(p.y, window.innerHeight, LABEL_ROOM)}px`;
   }
 }

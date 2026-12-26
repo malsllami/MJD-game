@@ -83,6 +83,8 @@ export interface WorldSettings {
   fertileAwayPercent: number;
   /** سرعة إنتاج المزرعة المروية بالمئة / An irrigated farm's output speed, in percent */
   irrigationSpeedPercent: number;
+  /** ما ينتجه كل مربع من مسطح مائي موصول بالمدينة، في الدقيقة / What each tile of a water body joined to the city gives, per minute */
+  pondWaterPerTile: number;
   /** ساعات البوابة والسوق في يوم اللعبة (0 إلى 24)، للمشهد فقط / Gate and market hours in the game day (0 to 24), for the scene only */
   gateOpenHour: number;
   gateCloseHour: number;
@@ -430,6 +432,8 @@ export interface GameState {
   clearedByPool?: Record<string, number>;
   /** آبار القرية الدائمة من العالم، تُنسخ عند التأسيس فيعمل الري بلا العالم (تغيب في حفظ أقدم) / The village's lasting wells from the world, copied at founding so irrigation works without the world (absent in older saves) */
   springs?: string[];
+  /** البرك الطبيعية التي صارت داخل أرض الدولة، تُحدَّث مع الزمن (تغيب في حفظ أقدم وتُملأ عند فتحه) / Natural ponds now on the nation's land, kept up to date with time (absent in older saves and filled on opening) */
+  ponds?: string[];
   /** الشعلات في نقاط حرة (تغيب في حفظ أقدم) / Torches at free points (absent in older saves) */
   torches?: PlacedTorch[];
   /** آخر وقت حُسب عنده الإنتاج / Last time production was applied */

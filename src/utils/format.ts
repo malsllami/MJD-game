@@ -10,6 +10,15 @@ export function formatNumber(n: number): string {
   return numberFormat.format(n);
 }
 
+const compactFormat = new Intl.NumberFormat(`ar-SA-u-nu-${APP_CONFIG.numberingSystem}`, { maximumFractionDigits: 1 });
+
+/** رقم مختصر للأماكن الضيقة: ٩٨٨٢٧ ← ٩٨٫٨ ألف؛ يُقرَّب للأسفل فلا يَعِد بأكثر من الموجود / A short number for tight spots: 98,827 → 98.8 thousand; rounded down so it never promises more than there is */
+export function formatCompact(n: number): string {
+  const [size, unit] = n >= 1e6 ? [1e6, 'م'] : n >= 1e4 ? [1e3, 'ألف'] : [1, ''];
+  const digits = n / size >= 100 ? 1 : 10;
+  return unit ? `${compactFormat.format(Math.floor((n / size) * digits) / digits)} ${unit}` : formatNumber(n);
+}
+
 /**
  * قراءة رقم كتبه المستخدم بالأرقام العربية أو الفارسية أو الإنجليزية، مع فواصل الآلاف؛ NaN إن لم يكن رقمًا
  * Reads a number typed in Arabic, Persian or English digits, with thousands separators; NaN when it is not a number

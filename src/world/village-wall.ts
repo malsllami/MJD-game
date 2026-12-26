@@ -14,6 +14,7 @@ import type { BuildingDef, GameState, WallStyle, World } from '../core/types';
 import { sampleHeight, worldHalfExtents } from '../core/world-gen';
 import { TILE_METRES } from '../assets/village-kit';
 import type { NightLights } from './day-night';
+import { PILE_OFF, pilesOf, raisedAt, wallWorks, workProgress, type WallWork } from '../core/wall-works';
 import { shapeMesh } from './oasis-mesh';
 import { wallInSight, type Sight, type WallBody } from './wall-pick';
 
@@ -70,6 +71,11 @@ export class VillageWall {
   private towers: { x: number; z: number; tops: Vector3[] }[] = [];
   private open = 1;
   private wicket = 0;
+  /** ما يرتفع الآن: مقاطع السور وصاحب كل منها، وأجزاء البوابة / What is rising now: wall sections with each one's piece, and gate parts */
+  private rising: { mesh: Mesh; full: Float32Array; live: Float32Array; sections: { work: WallWork; index: number }[] } | null = null;
+  private readonly risingGates: { parts: TransformNode[]; work: WallWork }[] = [];
+  /** ما أُنشئ منذ بدء رسم بوابة / What was created since a gate's drawing began */
+  private parts: TransformNode[] = [];
 
   constructor(
     private readonly scene: Scene,
@@ -85,6 +91,7 @@ export class VillageWall {
       this.night = level;
       for (const l of this.lamps) l.intensity = 1.6 * level;
     });
+    scene.onBeforeRenderObservable.add(() => this.raise(Date.now()));
   }
 
   /** يعيد الرسم عند تغيّر الأسوار المكتملة أو الطراز / Redraws when the finished walls or the style change */
@@ -94,7 +101,9 @@ export class VillageWall {
     const model = (id: string) => this.defs.get(id)?.model;
     const walls = built.filter((w) => model(w.buildingId) === 'wall').map((w) => w.edge).sort();
     const gates = built.filter((w) => model(w.buildingId) === 'gate').map((w) => w.edge).sort();
-    const signature = `${look}|${walls.join(';')}|${gates.join(';')}`;
+    // ما تحت البناء يُرسم مرتفعًا بالتدريج / What is under construction is drawn rising bit by bit
+    const works = wallWorks({ ...state, walls: state.walls.filter((w) => ['wall', 'gate'].includes(model(w.buildingId) ?? '')) }, now);
+    const signature = `${look}|${walls.join(';')}|${gates.join(';')}|${works.map((w) => w.id + w.edges.length).join(';')}`;
     if (signature === this.signature) return;
     this.signature = signature;
     this.root?.dispose();
@@ -103,16 +112,72 @@ export class VillageWall {
     this.leaves.length = 0;
     this.wickets.length = 0;
     this.towers = [];
+    this.rising = null;
+    this.risingGates.length = 0;
     this.root = null;
     const height = STYLES[look].height;
     this.bodies = [...walls.map((edge) => ({ edge, height: height * this.metre })), ...gates.map((edge) => ({ edge, height: (height + SMALL_GATE_RISE) * this.metre }))];
-    if (!walls.length && !gates.length) return;
+    if (!walls.length && !gates.length && !works.length) return;
     this.root = new TransformNode('village-wall', this.scene);
     const openings = gateOpenings(gates);
-    this.drawWall(look, this.segments([...walls, ...gates], openings.map((o) => ({ at: this.point(o.x, o.z), half: o.main ? GATE_HALF : SMALL_GATE_HALF }))));
+    const cuts = (list: Opening[]) => list.map((o) => ({ at: this.point(o.x, o.z), half: o.main ? GATE_HALF : SMALL_GATE_HALF }));
+    this.drawWall(look, this.segments([...walls, ...gates], cuts(openings)));
+    const isGate = new Set(state.walls.filter((w) => model(w.buildingId) === 'gate').map((w) => w.edge));
+    const planned = works.flatMap((work) => gateOpenings(work.edges.filter((e) => isGate.has(e))).map((opening) => ({ work, opening })));
+    this.drawRising(look, works, cuts(planned.map((p) => p.opening)));
+    this.drawPiles(works, state.settlement);
+    for (const { work, opening } of planned) {
+      this.parts = [];
+      this.drawGate(look, opening, outwardOf(opening, state.settlement));
+      this.risingGates.push({ parts: this.parts, work });
+    }
     if (STYLES[look].tower) this.drawTowers(look, walls);
     for (const o of openings) this.drawGate(look, o, outwardOf(o, state.settlement));
     this.turnLeaves();
+    this.raise(now);
+  }
+
+  /** مقاطع القطع التي تُبنى الآن بنسخ يتغير ارتفاعها / The sections of pieces being built, as instances whose height changes */
+  private drawRising(look: WallStyle, works: WallWork[], cuts: { at: Vector3; half: number }[]): void {
+    const sections: { work: WallWork; index: number }[] = [];
+    const matrices = works.flatMap((work) => work.edges.flatMap((edge, index) => {
+      const placed = this.sections(look, this.segments([edge], cuts));
+      sections.push(...placed.map(() => ({ work, index })));
+      return placed;
+    }));
+    if (!matrices.length) return;
+    const mesh = shapeMesh(this.scene, `wall-section-${look}`, sectionShapes(look));
+    this.instances(mesh, null, matrices);
+    const full = new Float32Array(matrices.length * 16);
+    matrices.forEach((mx, i) => mx.copyToArray(full, i * 16));
+    const live = full.slice();
+    mesh.thinInstanceSetBuffer('matrix', live, 16, false);
+    this.rising = { mesh, full, live, sections };
+  }
+
+  /** أكوام لبن وخشب قرب ما يُبنى، تختفي مع اكتماله / Stacks of mud brick and timber by what is being built, gone once it is finished */
+  private drawPiles(works: WallWork[], heart: { x: number; z: number }): void {
+    const scale = new Vector3(this.metre, this.metre, this.metre);
+    const matrices = works.flatMap((w) => pilesOf(w).map((d) => {
+      const flat = w.from.z === w.to.z;
+      const inward = (Math.sign(flat ? heart.z + 0.5 - w.from.z : heart.x + 0.5 - w.from.x) || 1) * PILE_OFF;
+      return Matrix.Compose(scale, Quaternion.FromEulerAngles(0, d * 1.7, 0), flat ? this.point(w.from.x + d, w.from.z + inward) : this.point(w.from.x + inward, w.from.z + d));
+    }));
+    if (matrices.length) this.instances(shapeMesh(this.scene, 'wall-pile', PILE), null, matrices);
+  }
+
+  /** يرفع ما تحت البناء إلى ارتفاعه الآن، كل إطار ما دام بناء جارٍ / Raises what is under construction to its present height, every frame while work runs */
+  private raise(now: number): void {
+    if (this.rising) {
+      const { mesh, full, live, sections } = this.rising;
+      // الصف الثاني من المصفوفة هو الارتفاع / The matrix's second row is the height
+      sections.forEach(({ work, index }, i) => {
+        const up = Math.max(0.001, raisedAt(work, index, now));
+        for (let k = i * 16 + 4; k < i * 16 + 7; k++) live[k] = full[k] * up;
+      });
+      mesh.thinInstanceBufferUpdated('matrix');
+    }
+    for (const { parts, work } of this.risingGates) for (const part of parts) part.scaling.y = Math.max(0.001, workProgress(work, now)) * (part.metadata?.rise ?? 1);
   }
 
   /** انفتاح المصاريع وفتحة الحراسة من 0 إلى 1؛ شكلي لا يقطع الطرق / How open the leaves and the wicket are, 0 to 1; visual only, it cuts no road */
@@ -173,6 +238,11 @@ export class VillageWall {
 
   /** جسم السور: مقطع طين واحد يتكرر على طول كل قطعة ويتمدد قليلًا ليملأها / The wall body: one mud section repeated along each piece, stretched slightly to fill it */
   private drawWall(style: WallStyle, segments: Segment[]): void {
+    this.instances(shapeMesh(this.scene, `wall-section-${style}`, sectionShapes(style)), null, this.sections(style, segments));
+  }
+
+  /** مواضع المقاطع المتكررة على القطع / The repeated sections' places along the pieces */
+  private sections(style: WallStyle, segments: Segment[]): Matrix[] {
     const m = this.metre;
     const matrices: Matrix[] = [];
     for (const { a, b } of segments) {
@@ -187,7 +257,7 @@ export class VillageWall {
         matrices.push(Matrix.Compose(new Vector3(m, m * rise, length / count / SECTION), turn, at));
       }
     }
-    this.instances(shapeMesh(this.scene, `wall-section-${style}`, sectionShapes(style)), null, matrices);
+    return matrices;
   }
 
   /** أبراج مربعة على زوايا السور / Square towers on the wall's corners */
@@ -244,6 +314,8 @@ export class VillageWall {
     gate.position.copyFrom(at);
     gate.rotationQuaternion = turn;
     gate.scaling.setAll(m);
+    gate.metadata = { rise: m };
+    this.parts.push(gate);
     const add = (mesh: Mesh, parent: TransformNode) => {
       mesh.parent = parent;
       mesh.isPickable = false;
@@ -271,6 +343,7 @@ export class VillageWall {
       return;
     }
     mesh.parent = this.root;
+    this.parts.push(mesh);
     // null يبقي مادة الواحة المشتركة / null keeps the shared oasis material
     if (material) mesh.material = material;
     else mesh.makeGeometryUnique();
@@ -321,6 +394,12 @@ function gateTower(manner: Manner, side: number, tall: number): Shape[] {
   const reach = GATE_TOWER * 0.37 - 0.18;
   return [...out, ...[-1, 1].flatMap((a) => [-1, 1].map((b): Shape => ({ kind: 'block', x: x + a * reach, y: tall - 0.05, z: z + b * reach, w: 0.62, h: 0.62, d: 0.62, round: 0.16, batter: 0.12, color: PLASTER })))];
 }
+
+/** كومة لبن مرصوص وجذوع بجانبها / A stack of mud bricks with logs beside it */
+const PILE: Shape[] = [
+  ...[0, 1, 2].flatMap((row) => Array.from({ length: 3 - row }, (_, i): Shape => ({ kind: 'block', x: (i - (2 - row) / 2) * 0.62, y: row * 0.3, z: 0, w: 0.56, h: 0.28, d: 0.85, color: row % 2 ? MUD : MUD_DARK }))),
+  ...[0, 1, 2].map((i): Shape => ({ kind: 'block', x: 0, y: 0.02 + (i === 1 ? 0.2 : 0), z: 0.8 + (i - 1) * 0.2, w: 2.2, h: 0.18, d: 0.18, color: WOOD, surface: 'wood' })),
+];
 
 /** زاوية انفتاح المصراع / How far a leaf swings */
 const LEAF_SWING = Math.PI * 0.53;

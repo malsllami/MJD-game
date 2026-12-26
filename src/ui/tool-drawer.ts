@@ -5,6 +5,7 @@ import { buildingStatus, housingCapacity, isRoad, isUnderConstruction, netRates,
 import { upgradeRequirements } from '../core/progression';
 import { formatDuration, formatNumber } from '../utils/format';
 import { esc } from '../utils/html';
+import { liveHtml } from './live-html';
 import { icon } from './icons';
 import type { PanelContext } from './ministries-panel';
 import { signed, table } from './table';
@@ -28,6 +29,8 @@ interface Alert {
 
 export class ToolDrawer {
   private open: ToolId | null = null;
+  /** الأداة التي بُني هيكل اللوحة لها / The tool the drawer's frame was built for */
+  private framed: ToolId | null = null;
 
   constructor(
     private readonly nav: HTMLElement,
@@ -36,7 +39,10 @@ export class ToolDrawer {
     private readonly onFocus: (x: number, z: number) => void,
     private readonly onMap: (expanded: boolean) => void,
   ) {
-    nav.innerHTML = TOOLS.map((t) => `<button type="button" data-tool="${t.id}" aria-pressed="false">${icon(t.icon)}<span>${esc(t.name)}</span><i data-badge hidden></i></button>`).join('');
+    nav.innerHTML = TOOLS.map((t) => `<button type="button" data-tool="${t.id}" aria-pressed="false">${icon(t.icon)}<span>${esc(t.name)}</span><i data-badge hidden></i></button>`).join('')
+      // لوحتا الوزارات و«المزيد» على الجوال أيقونتان في العمود نفسه / On phones the ministries and "more" panels are two icons in the same column
+      + `<button type="button" class="phone-only" data-action="dock" data-panel="ministries-open" aria-pressed="false" aria-label="الوزارات" title="الوزارات">${icon('panel')}</button>
+        <button type="button" class="phone-only" data-action="dock" data-panel="more-open" aria-pressed="false" aria-label="المزيد" title="المزيد">${icon('more')}</button>`;
     nav.addEventListener('click', (e) => {
       const id = (e.target as HTMLElement).closest<HTMLElement>('[data-tool]')?.dataset.tool as ToolId | undefined;
       if (id) this.toggle(id);
@@ -73,12 +79,12 @@ export class ToolDrawer {
     this.drawer.hidden = !tool || tool.id === 'map';
     if (!tool || tool.id === 'map') return;
     const body = tool.id === 'overview' ? overview(ctx) : tool.id === 'tasks' ? tasks(ctx) : tool.id === 'alerts' ? alertList(alerts) : reports(ctx);
-    const html = `<header class="drawer-head"><h2>${icon(tool.icon)} ${esc(tool.name)}</h2><button type="button" class="icon-btn" data-close aria-label="إغلاق">✕</button></header><div class="drawer-body">${body}</div>`;
-    if (this.drawer.dataset.html === html) return;
-    const scroll = this.drawer.querySelector('.drawer-body')?.scrollTop ?? 0;
-    this.drawer.dataset.html = html;
-    this.drawer.innerHTML = html;
-    this.drawer.querySelector('.drawer-body')!.scrollTop = scroll;
+    // الهيكل يُبنى عند تغيّر الأداة فقط، فيبقى موضع التمرير مع كل تحديث / The frame is built only when the tool changes, so the scroll position survives every refresh
+    if (this.framed !== tool.id) {
+      this.framed = tool.id;
+      this.drawer.innerHTML = `<header class="drawer-head"><h2>${icon(tool.icon)} ${esc(tool.name)}</h2><button type="button" class="icon-btn" data-close aria-label="إغلاق">✕</button></header><div class="drawer-body"></div>`;
+    }
+    liveHtml(this.drawer.querySelector<HTMLElement>('.drawer-body')!, body);
   }
 }
 

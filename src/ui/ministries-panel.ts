@@ -5,6 +5,7 @@ import { buildingStatus, housingCapacity, netRates, nextStage, stageById } from 
 import type { GameDefinitions, GameState, Ministry, World } from '../core/types';
 import { formatNumber } from '../utils/format';
 import { esc } from '../utils/html';
+import { liveHtml } from './live-html';
 import { icon } from './icons';
 import { signed, table } from './table';
 
@@ -96,8 +97,8 @@ export class MinistriesPanel {
     const body = this.el.querySelector<HTMLElement>('.panel-body');
     const scroll = body?.querySelector('.tbox')?.scrollTop ?? 0;
     const current = this.context().defs.ministries.find((m) => m.id === this.active);
-    if (body && current) body.innerHTML = this.body(current);
-    const box = body?.querySelector('.tbox');
+    if (!body || !current || !liveHtml(body, this.body(current))) return;
+    const box = body.querySelector('.tbox');
     if (box) box.scrollTop = scroll;
   }
 

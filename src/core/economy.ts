@@ -6,12 +6,14 @@
 // كل دالة تعيد حالة جديدة دون تعديل القديمة، والوقت يُمرَّر صراحة، فتبقى قابلة للاختبار.
 // Every function returns a new state without mutating the old one, and time is passed explicitly.
 
-import type { BuildingDef, Deposit, GameDefinitions, GameState, PlacedBuilding, PlacedRoad, PlacedTorch, Stage, Tile, World } from './types';
+import type { BuildingDef, Deposit, GameDefinitions, GameState, PlacedBuilding, PlacedTorch, Stage, Tile, World } from './types';
 import { foundVillage } from './founding';
 import { barredToOutworks, isOutwork } from './outskirts';
 import { isRampart, isWallSpaced, touchesBuilding, touchesWall, wallReach } from './wall-spacing';
 import { activeWorks, isForestMode, settleClearings } from './frontier';
 import { canalNetwork, irrigationFactor, isCanal } from './irrigation';
+import { reservoirWater, waterResource } from './reservoirs';
+import { isWallRoad } from './wall-road';
 import { factorsOf, housingAt } from './levels';
 import { addCapped, capacities, seedResidents, settle, staffing } from './workforce';
 
@@ -426,36 +428,20 @@ export function wallAt(state: GameState, edge: string) {
 }
 
 /**
- * أقرب قطعة سور أو بوابة إلى نقطة (بإحداثيات المربعات) ضمن مسافة، أو undefined؛ الجداول لا تُختار هنا
- * The nearest wall or gate piece to a point (in tile coordinates) within a distance, or undefined; streams are not picked here
+ * الخط المستقيم المتصل بالقطعة: كل القطع المتجاورة من نوعها (سور، أو طريق، أو قناة، أو جدول) حتى أول انقطاع أو انعطاف
+ * The straight line through the piece: every adjacent piece of its kind (wall, road, canal or stream) up to the first gap or turn
  */
-export function wallNear(state: GameState, defs: GameDefinitions, at: { x: number; z: number }, within: number) {
-  let best: PlacedRoad | undefined;
-  let bestD = within;
-  for (const w of state.walls) {
-    const model = defs.buildings.find((b) => b.id === w.buildingId)?.model;
-    if (model !== 'wall' && model !== 'gate' && model !== 'canal') continue;
-    const [[ax, az], [bx, bz]] = edgeCorners(w.edge);
-    // بعد النقطة عن القطعة المستقيمة / The point's distance to the straight piece
-    const t = Math.max(0, Math.min(1, ((at.x - ax) * (bx - ax) + (at.z - az) * (bz - az)) / ((bx - ax) ** 2 + (bz - az) ** 2)));
-    const d = Math.hypot(at.x - (ax + (bx - ax) * t), at.z - (az + (bz - az) * t));
-    if (d <= bestD) {
-      best = w;
-      bestD = d;
-    }
-  }
-  return best;
-}
-
-/**
- * خط السور المستقيم المتصل بالقطعة: كل القطع المتجاورة على نفس الخط حتى أول انقطاع أو انعطاف
- * The straight wall line through the piece: every adjacent piece on the same line up to the first gap or turn
- */
-export function wallLine(state: GameState, edge: string): string[] {
+export function wallLine(state: GameState, defs: GameDefinitions, edge: string): string[] {
+  const kind = (p: { buildingId: string }) => {
+    const model = defs.buildings.find((b) => b.id === p.buildingId)?.model ?? '';
+    return ROAD_MODELS.has(model) ? 'road' : model === 'gate' ? 'wall' : model;
+  };
+  const pieces = [...state.walls, ...state.roads];
+  const own = pieces.find((p) => p.edge === edge);
   const horizontal = edge[0] === 'h';
   const [sx, sz] = edge.slice(2).split(',').map(Number);
   const key = (i: number) => (horizontal ? `h:${i},${sz}` : `v:${sx},${i}`);
-  const has = new Set(state.walls.map((w) => w.edge));
+  const has = new Set(own ? pieces.filter((p) => kind(p) === kind(own)).map((p) => p.edge) : []);
   let lo = horizontal ? sx : sz;
   let hi = lo;
   while (has.has(key(lo - 1))) lo--;
@@ -535,7 +521,7 @@ export function placeWallPath(state: GameState, defs: GameDefinitions, world: Wo
   if (canal && edges.length > 1 && !reaches(edges[0]) && reaches(edges[edges.length - 1])) edges = [...edges].reverse();
   for (const edge of edges) {
     if (wallAt(current, edge)) continue;
-    if (canal && !reaches(edge)) return { state: current, placed, stoppedBy: 'القناة تبدأ من البئر أو من قناة متصلة به؛ صِلها بمصدر الماء' };
+    if (canal && !reaches(edge)) return { state: current, placed, stoppedBy: 'القناة تبدأ من البئر أو من بركة داخل أرضك أو من قناة متصلة بهما؛ صِلها بمصدر الماء' };
     const check = checkWallEdge(defs, world, current, wall, edge, now);
     if (!check.ok) return { state: current, placed, stoppedBy: check.reason };
     current = {
@@ -599,7 +585,8 @@ export function demolishRoads(state: GameState, defs: GameDefinitions, edges: st
   let removed = 0;
   for (const r of [...state.roads, ...state.walls]) {
     if (!drop.has(r.edge)) continue;
-    const def = defs.buildings.find((b) => b.id === r.buildingId);
+    // طريق السور لم يُدفع ثمنه، فلا يُسترد منه شيء / The wall's road was never paid for, so it refunds nothing
+    const def = isWallRoad(r) ? undefined : defs.buildings.find((b) => b.id === r.buildingId);
     for (const [id, n] of Object.entries(costShare(def?.cost ?? {}, defs.world.demolishRefundPercent))) resources[id] = (resources[id] ?? 0) + n;
     removed++;
   }
@@ -858,6 +845,7 @@ export function advance(state: GameState, defs: GameDefinitions, world: World, n
   const resources = { ...state.resources };
   // حفظ أقدم بلا سكان لكل مسكن يُوزَّع سكانه أولًا / An older save without per-home residents is spread first
   let buildings = seedResidents(state.buildings, byId, state.population);
+  const water = waterResource(defs);
 
   for (let from = state.lastTick; from < now; from += STEP_MS) {
     const to = Math.min(now, from + STEP_MS);
@@ -880,13 +868,23 @@ export function advance(state: GameState, defs: GameDefinitions, world: World, n
       for (const [id, n] of Object.entries(def.production)) resources[id] = addCapped(resources[id] ?? 0, n * minutes, caps[id] ?? Infinity);
       for (const [id, n] of Object.entries(def.consumption)) resources[id] = Math.max(0, (resources[id] ?? 0) - n * minutes);
     }
+    // المسطحات الموصولة تزيد الماء بقدر مساحتها / Joined water bodies add water by their size
+    if (water) resources[water] = addCapped(resources[water] ?? 0, reservoirWater(current, defs, to) * ((to - from) / MINUTE_MS), caps[water] ?? Infinity);
     // السكان يتجهون نحو سعة المساكن العاملة / Residents move toward the capacity of operating homes
     const change = defs.world.populationGrowthPerMinute * ((to - from) / MINUTE_MS);
     buildings = settle(buildings, byId, (b) => (active(b) ? housingAt(byId.get(b.buildingId)!, factor(b).population) : 0), change);
   }
   const population = buildings.reduce((sum, b) => sum + (b.residents ?? 0), 0);
   // قطع الغابة المكتمل ينضم للدولة / Completed forest clearings join the nation
-  return settleClearings({ ...state, buildings, resources, population, lastTick: now }, defs, world, now);
+  return withPonds(settleClearings({ ...state, buildings, resources, population, lastTick: now }, defs, world, now), world);
+}
+
+/** برك العالم التي صارت داخل الدولة / The world's ponds now inside the nation */
+function withPonds(state: GameState, world: World): GameState {
+  if (!world.ponds.length) return state;
+  const owned = new Set(state.territory);
+  const ponds = world.ponds.filter((k) => owned.has(k));
+  return ponds.length === (state.ponds?.length ?? 0) ? state : { ...state, ponds };
 }
 
 /**
@@ -913,6 +911,9 @@ export function rateBreakdown(state: GameState, defs: GameDefinitions, now: numb
     for (const [id, n] of Object.entries(def.production)) production[id] = (production[id] ?? 0) + n * efficiency;
     for (const [id, n] of Object.entries(def.consumption)) consumption[id] = (consumption[id] ?? 0) + n * efficiency;
   }
+  const water = waterResource(defs);
+  const joined = reservoirWater(state, defs, now);
+  if (water && joined) production[water] = (production[water] ?? 0) + joined;
   return { production, consumption };
 }
 

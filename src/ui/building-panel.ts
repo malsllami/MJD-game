@@ -15,6 +15,9 @@ import type { BuildingDef, PlacedBuilding } from '../core/types';
 import { residentsByProfession } from '../core/workforce';
 import { formatDuration, formatNumber, parseNumber } from '../utils/format';
 import { esc } from '../utils/html';
+import { LAYOUTS, type CityPlan, type LayoutId } from '../core/city-planner';
+import { liveHtml } from './live-html';
+import { GROUPS, planPicture } from './plan-preview';
 import { icon } from './icons';
 import type { PanelContext } from './ministries-panel';
 import { signed, table } from './table';
@@ -27,6 +30,9 @@ export interface PanelActions {
   upgrade(): Check;
   upgradeBuilding(uid: string): Check;
   trade(resourceId: string, amount: number, side: Side): Check;
+  /** خطة نموذج تخطيط للعرض، ثم معاينته على الأرض / A layout model's plan for showing, then its preview on the ground */
+  plan(layout: LayoutId): CityPlan;
+  previewLayout(layout: LayoutId): void;
   move(uid: string): void;
   demolish(uid: string): void;
 }
@@ -36,6 +42,8 @@ interface Tab {
   id: string;
   name: string;
   body: () => string;
+  /** شريط ثابت أعلى المحتوى خارج التمرير، للأمر الأهم / A fixed strip above the scrolling part, for the main command */
+  lead?: () => string;
 }
 
 export class BuildingPanel {
@@ -44,6 +52,7 @@ export class BuildingPanel {
   private resource = '';
   private pendingDemolish = 0;
   private message = '';
+  private planned = { key: '', cards: '' };
 
   constructor(
     private readonly el: HTMLElement,
@@ -65,6 +74,17 @@ export class BuildingPanel {
     this.message = '';
     this.pendingDemolish = 0;
     this.el.hidden = false;
+    // الأجزاء ثابتة ويتغير محتواها فقط، فيبقى موضع التمرير / The parts stay and only their content changes, so the scroll position holds
+    this.el.innerHTML = `
+      <header class="bp-head">
+        <span class="bp-pic" data-pic></span>
+        <div class="bp-title" data-title></div>
+        <button type="button" class="icon-btn" data-close aria-label="إغلاق">✕</button>
+      </header>
+      <nav class="tabs bp-tabs" role="tablist"></nav>
+      <div class="bp-lead" hidden></div>
+      <div class="bp-body"></div>`;
+    this.showPicture();
     this.render(true);
   }
 
@@ -95,7 +115,21 @@ export class BuildingPanel {
     return 'work';
   }
 
-  private render(fresh: boolean): void {
+  /** صورة المبنى تُطلب مرة عند فتح النافذة / The building's picture is requested once, when the panel opens */
+  private showPicture(): void {
+    const id = this.placed()?.buildingId;
+    const def = this.context().defs.buildings.find((b) => b.id === id);
+    const slot = this.part('[data-pic]');
+    if (def && !isRoad(def)) void this.picture(def).then((src) => { slot.innerHTML = `<img src="${src}" alt="">`; }).catch(() => undefined);
+    else slot.innerHTML = icon(def ? 'road' : 'shield');
+  }
+
+  private part(selector: string): HTMLElement {
+    return this.el.querySelector<HTMLElement>(selector)!;
+  }
+
+  /** now: استجابة لضغطة اللاعب، فلا ينتظر رفع إصبعه / now: the answer to the player's tap, so it does not wait for the finger to lift */
+  private render(now: boolean): void {
     const ctx = this.context();
     const placed = this.placed();
     if (this.target?.kind === 'building' && !placed) return this.close();
@@ -106,22 +140,16 @@ export class BuildingPanel {
     const active = tabs.find((t) => t.id === this.tab)!;
     const name = def?.name ?? (ctx.defs.world.governmentName || ctx.defs.world.capitalName);
     const status = placed ? this.statusText(placed) : `${ctx.defs.world.capitalName} · ${governmentLevel(ctx.defs, ctx.state).name}`;
-    const html = `
-      <header class="bp-head">
-        <span class="bp-pic" data-pic></span>
-        <div class="bp-title"><h2>${esc(name)}</h2><small>${esc(status)}</small></div>
-        <button type="button" class="icon-btn" data-close aria-label="إغلاق">✕</button>
-      </header>
-      <nav class="tabs bp-tabs" role="tablist" style="grid-template-columns: repeat(${tabs.length}, minmax(0, 1fr))">
-        ${tabs.map((t) => `<button type="button" role="tab" data-tab="${t.id}" aria-selected="${t.id === this.tab}">${esc(t.name)}</button>`).join('')}
-      </nav>
-      <div class="bp-body">${active.body()}${this.message ? `<p class="panel-note bp-msg">${esc(this.message)}</p>` : ''}</div>`;
-    const pic = this.el.querySelector<HTMLElement>('[data-pic]')?.innerHTML ?? '';
-    this.el.innerHTML = html;
-    const slot = this.el.querySelector<HTMLElement>('[data-pic]')!;
-    if (!fresh && pic) slot.innerHTML = pic;
-    else if (def && !isRoad(def)) void this.picture(def).then((src) => { slot.innerHTML = `<img src="${src}" alt="">`; }).catch(() => undefined);
-    else slot.innerHTML = icon(def ? 'road' : 'shield');
+    liveHtml(this.part('[data-title]'), `<h2>${esc(name)}</h2><small>${esc(status)}</small>`, now);
+    const nav = this.part('.bp-tabs');
+    nav.style.gridTemplateColumns = `repeat(${tabs.length}, minmax(0, 1fr))`;
+    liveHtml(nav, tabs.map((t) => `<button type="button" role="tab" data-tab="${t.id}" aria-selected="${t.id === this.tab}">${esc(t.name)}</button>`).join(''), now);
+    liveHtml(this.part('.bp-body'), active.body(), now);
+    // نتيجة الأمر مع زره في الشريط الثابت، فتُرى مهما كان التمرير / A command's result sits with its button in the fixed strip, seen wherever the scroll is
+    const lead = `${active.lead?.() ?? ''}${this.message ? `<p class="panel-note bp-msg">${esc(this.message)}</p>` : ''}`;
+    const strip = this.part('.bp-lead');
+    strip.hidden = !lead;
+    liveHtml(strip, lead, now);
   }
 
   private statusText(placed: PlacedBuilding): string {
@@ -151,13 +179,13 @@ export class BuildingPanel {
       case 'government':
         return [
           { id: 'nation', name: 'الدولة', body: () => this.nationTab() },
-          { id: 'upgrade', name: 'الترقية', body: () => this.upgradeTab() },
+          { id: 'upgrade', name: 'الترقية', body: () => this.upgradeTab(), lead: () => this.upgradeLead() },
           { id: 'army', name: 'الجيش', body: () => `<div class="empty">${icon('army')}<p>لم يُنشأ جيش بعد؛ يُفتح الجيش مع ثكنة المدينة.</p></div>` },
         ];
       case 'housing':
         return [{ id: 'residents', name: 'السكان', body: () => this.residentsTab(def!, placed!) }, building];
       case 'development':
-        return [{ id: 'tasks', name: 'المهام', body: () => this.upgradeTab() + this.lockedList() }, building];
+        return [{ id: 'tasks', name: 'المهام', body: () => this.upgradeTab() + this.lockedList(), lead: () => this.upgradeLead() }, { id: 'layout', name: 'التخطيط', body: () => this.layoutTab() }, building];
       case 'market':
         return [{ id: 'trade', name: 'التجارة', body: () => this.tradeTab() }, { id: 'work', name: 'العمال', body: () => this.workTab(def!, placed!) }, building];
       case 'storage':
@@ -203,17 +231,37 @@ export class BuildingPanel {
       <h3>الاقتصاد</h3>${table(['المورد', 'المخزون / السعة', 'الصافي في الدقيقة'], economy)}`;
   }
 
-  /** شروط الترقية وزرها / Upgrade conditions and its button */
+  /** نماذج التخطيط بصور محسوبة من القرية نفسها؛ تُحسب مرة لكل تغيّر في القرية / Layout models with pictures worked out from the village itself; computed once per change in the village */
+  private layoutTab(): string {
+    const { state, defs } = this.context();
+    const key = JSON.stringify([state.buildings.map((b) => [b.uid, b.x, b.z, b.level]), state.roads.length, state.walls.length, state.territory.length]);
+    if (key !== this.planned.key) this.planned = { key, cards: LAYOUTS.map((l) => ({ ...l, plan: this.actions.plan(l.id) })).map(({ id, name, about, plan }) => {
+      const done = !plan.ok && !plan.moved.length;
+      const note = plan.moved.length ? `ينقل ${formatNumber(plan.moved.length)} مبنى` : plan.reason;
+      return `<button type="button" class="layout-card" data-layout="${id}" ${done ? 'disabled' : ''}>${planPicture(plan, defs)}<b>${esc(name)}</b><small>${esc(about)}</small><small class="fx">${esc(note)}</small></button>`;
+    }).join('') };
+    const legend = Object.values(GROUPS).map((g) => `<span><i style="background:${g.color}"></i>${esc(g.name)}</span>`).join('');
+    return `<p class="panel-note">اختر نموذجًا لتراه على الأرض مع تكلفته. لا يتغير شيء حتى تعتمده.</p><div class="legend">${legend}</div><div class="layouts">${this.planned.cards}</div>`;
+  }
+
+  /** شروط الترقية / Upgrade conditions */
   private upgradeTab(): string {
     const { defs, state, now } = this.context();
     const req = upgradeRequirements(defs, state, now);
     if (!req) return '<p class="panel-note">بلغ مبنى الحكم أعلى مستوى.</p>';
-    const ready = req.items.every((r) => r.met);
     const list = req.items.map((r) => `<li class="${r.met ? 'done' : ''}"><i>${r.met ? '✓' : ''}</i>${esc(r.label)}</li>`).join('');
-    const button = this.target?.kind === 'government'
-      ? `<button type="button" class="text-btn bp-main" data-act="upgrade" ${ready ? '' : 'disabled'}>ترقية مبنى الحكم إلى «${esc(req.stage)}»</button>`
-      : '<p class="panel-note">تتم الترقية من مبنى الحكم عند اكتمال الشروط.</p>';
-    return `<p class="panel-note">الترقية إلى ${esc(req.stage)}: أُنجز ${formatNumber(req.items.filter((r) => r.met).length)} من ${formatNumber(req.items.length)}</p><ul class="tasks">${list}</ul>${button}`;
+    return `<p class="panel-note">الترقية إلى ${esc(req.stage)}: أُنجز ${formatNumber(req.items.filter((r) => r.met).length)} من ${formatNumber(req.items.length)}</p><ul class="tasks">${list}</ul>`;
+  }
+
+  /** زر الترقية، ومعه ما ينقص حين يكون معطلًا / The upgrade button, with what is missing while it is disabled */
+  private upgradeLead(): string {
+    const { defs, state, now } = this.context();
+    const req = upgradeRequirements(defs, state, now);
+    if (!req) return '';
+    if (this.target?.kind !== 'government') return '<p class="panel-note">تتم الترقية من مبنى الحكم عند اكتمال الشروط.</p>';
+    const missing = req.items.filter((r) => !r.met);
+    const note = missing.length ? `<p class="panel-note warn">ينقص: ${esc(missing.slice(0, 2).map((r) => r.label).join('، '))}${missing.length > 2 ? ` و${formatNumber(missing.length - 2)} غيرها` : ''}</p>` : '';
+    return `<button type="button" class="text-btn bp-main" data-act="upgrade" ${missing.length ? 'disabled' : ''}>ترقية مبنى الحكم إلى «${esc(req.stage)}»</button>${note}`;
   }
 
   /** المباني التي ستُفتح وما ينقصها / Buildings that will unlock and what they lack */
@@ -348,12 +396,19 @@ export class BuildingPanel {
     if (tab) {
       this.tab = tab;
       this.message = '';
-      return this.render(false);
+      this.render(true);
+      this.part('.bp-body').scrollTop = 0;
+      return;
     }
     const res = t.closest<HTMLElement>('[data-res]')?.dataset.res;
     if (res) {
       this.resource = res;
-      return this.render(false);
+      return this.render(true);
+    }
+    const layout = t.closest<HTMLElement>('[data-layout]')?.dataset.layout;
+    if (layout) {
+      this.close();
+      return this.actions.previewLayout(layout as LayoutId);
     }
     const act = t.closest<HTMLButtonElement>('[data-act]')?.dataset.act;
     if (!act) return;
@@ -380,6 +435,6 @@ export class BuildingPanel {
         return this.close();
       }
     }
-    this.render(false);
+    this.render(true);
   }
 }

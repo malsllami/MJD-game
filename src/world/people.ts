@@ -17,6 +17,7 @@ import { WALK_SPEED, type CityDay, type CityGate, type Commuter } from './city-d
 import { shapeMesh } from './oasis-mesh';
 import type { RoadLayout } from './road-layout';
 import { pusherAt, WICKET_ALONG } from './village-wall';
+import { PILE_OFF, pilesOf, wallWorks, workProgress, type WallWork } from '../core/wall-works';
 import { TILE_METRES } from '../assets/village-kit';
 
 const PEOPLE = `${import.meta.env.BASE_URL}models/people/`;
@@ -66,11 +67,13 @@ const CLOTH_TINTS: [number, number, number][] = [[12, 11.5, 10], [7.5, 5.8, 4], 
 const HAIR_COLORS = ['#2a1d14', '#3d2a1c', '#5a3b22', '#1a1512', '#6b3a20'];
 
 /** مهنة ظاهرة: حركاتها ومظاهر من يعمل بها / A visible trade: its animations and the looks of those who work it */
-type Role = 'farmer' | 'woodcutter' | 'smith' | 'miner' | 'trader' | 'herder' | 'shepherd' | 'laborer' | 'visitor' | 'guard' | 'walker';
+type Role = 'builder' | 'farmer' | 'woodcutter' | 'smith' | 'miner' | 'trader' | 'herder' | 'shepherd' | 'laborer' | 'visitor' | 'guard' | 'walker';
 const WALK = 'Walk_Carry_Loop';
 const STAND = 'Idle_FoldArms_Loop';
 const UNLOAD = 'Chest_Open';
 const ROLES: Record<Role, { anims: string[]; looks: Look[] }> = {
+  // البنّاء يدق القطعة ثم ينحني يثبتها / The builder hammers a piece, then kneels to set it
+  builder: { anims: ['TreeChopping_Loop', 'Farm_PlantSeed'], looks: ['male_peasant'] },
   farmer: { anims: ['Farm_Harvest', 'Farm_PlantSeed', 'Farm_Watering'], looks: ['male_peasant', 'female_peasant'] },
   woodcutter: { anims: ['TreeChopping_Loop'], looks: ['male_peasant'] },
   // الحداد يطرق ثم يفتح صندوق أدواته / The smith hammers, then opens the tool chest
@@ -106,6 +109,8 @@ interface Job {
   plan?: Commuter;
   area?: 'inside' | 'around' | 'lane' | 'exact';
   post?: Post;
+  /** للبنّاء: موقع السور وترتيبه في الفريق / Builder: the wall's site and their place in the crew */
+  work?: { site: WallWork; slot: number };
 }
 
 interface Actor {
@@ -170,6 +175,8 @@ export class People {
   private styles = new Map<string, string>();
   private forest: (x: number, z: number) => boolean = () => false;
   private hour = 0;
+  /** مركز القرية: البناؤون يعملون من جهته / The village's centre: builders work from its side */
+  private heart: Spot = { x: 0, z: 0 };
   /** أين تظهر زوايا الطرق / Where road corners appear */
   private layout: RoadLayout | null = null;
 
@@ -226,6 +233,10 @@ export class People {
         .sort((a, b) => a.far - b.far - (Number(cast.has(a.plan.id)) - Number(cast.has(b.plan.id))) * STAY)
         .map(({ plan }) => ({ id: plan.id, role: TRADE_ROLES[plan.trade] ?? 'laborer', plan, area: this.areaOf(plan) }));
 
+    const builders: Job[] = wallWorks(state, Date.now())
+      .filter((w) => Math.hypot((w.from.x + w.to.x) / 2 - focus.x, (w.from.z + w.to.z) / 2 - focus.z) <= VIEW_TILES)
+      .flatMap((site) => Array.from({ length: site.crew }, (_, slot) => ({ id: `build:${site.id}:${slot}`, role: 'builder' as const, work: { site, slot } })));
+    this.heart = state.settlement;
     const { workers, traders } = day.crowd;
     const guards: Job[] = day.gate ? [false, true].flatMap((tower) => [-1, 1].map((side) => ({ id: `guard:${tower ? 'tower' : 'gate'}:${side}`, role: 'guard' as const, post: { side, tower } }))) : [];
     const corners = [...day.streets.keys()].filter((k) => {
@@ -233,7 +244,7 @@ export class People {
       return day.streets.get(k)!.length && Math.hypot(x - focus.x, z - focus.z) <= VIEW_TILES;
     });
     const walkers: Job[] = Array.from({ length: corners.length ? Math.min(this.max, day.walkers((state.population - workers.length - traders.length) / RESIDENTS_PER_WALKER)) : 0 }, (_, i) => ({ id: `walk:${i}`, role: 'walker' }));
-    const wanted = castWithin([nearest(workers), guards, nearest(traders), walkers], this.max);
+    const wanted = castWithin([builders, nearest(workers), guards, nearest(traders), walkers], this.max);
 
     // من انتهى دوره يتحرر، والمارّ يمشي أولًا إلى باب بيت؛ ثم توزّع الأدوار الجديدة / Those no longer wanted are freed, a walker first walking to a home's door; then new parts are given
     const ids = new Set(wanted.map((j) => j.id));
@@ -528,6 +539,7 @@ export class People {
       actor.lag = 0;
       if (job.role === 'walker') this.stroll(actor, dt);
       else if (job.post) this.guard(actor, job.post, dt);
+      else if (job.work) this.construct(actor, job, job.work, dt);
       else if (job.plan && where) this.commute(actor, job, job.plan, where, dt);
     }
   }
@@ -615,6 +627,49 @@ export class People {
     }
     actor.timer -= dt;
     if (actor.timer <= 0) actor.next = this.spotIn(job);
+  }
+
+  /** البنّاء: يدق عند القطعة التي ترتفع، ثم يحضر مادة من طرف الخط ويعود بها / A builder: hammers at the rising piece, then fetches material from the line's end and brings it back */
+  private construct(actor: Actor, job: Job, { site, slot }: NonNullable<Job['work']>, dt: number): void {
+    const { from, to } = site;
+    const length = Math.abs(to.x - from.x) + Math.abs(to.z - from.z);
+    const flat = from.z === to.z;
+    const inward = Math.sign(flat ? this.heart.z + 0.5 - from.z : this.heart.x + 0.5 - from.x) || 1;
+    /** نقطة على بعد d من أول الخط، وعلى off من جهة القرية / A point d along the line and off toward the village */
+    const spot = (d: number, off: number) => this.ground(flat ? { x: from.x + d, z: from.z + inward * off } : { x: from.x + inward * off, z: from.z + d });
+    const active = () => Math.min(length - 0.1, Math.max(0.1, workProgress(site, Date.now()) * length + (slot - (site.crew - 1) / 2) * BUILDER_GAP));
+    /** أقرب كومة إلى القطعة التي ترتفع / The pile nearest the rising piece */
+    const pile = () => {
+      const near = pilesOf(site).reduce((a, b) => (Math.abs(b - active()) < Math.abs(a - active()) ? b : a));
+      return spot(near + (slot - 1) * 0.12, PILE_OFF - 0.1);
+    };
+    if (!actor.working) {
+      actor.working = true;
+      actor.errand = slot % 2 ? 'fetch' : 'none';
+      actor.next = actor.errand === 'fetch' ? pile() : spot(active(), BUILDER_OFF);
+    }
+    this.carry(actor, actor.errand === 'bring');
+    if (actor.next) {
+      if (this.follow(actor, actor.next, dt, undefined, BUILDER_PACE)) return this.play(actor, WALK);
+      actor.spot = actor.next;
+      actor.next = null;
+      const fetching = actor.errand === 'fetch';
+      actor.timer = fetching ? 0.6 : 1.6 + Math.random();
+      if (!fetching) {
+        actor.errand = 'none';
+        this.place(actor, actor.spot, flat ? new Vector3(0, 0, -inward) : new Vector3(-inward, 0, 0));
+      }
+      return this.play(actor, fetching ? UNLOAD : this.workAnim(job));
+    }
+    actor.timer -= dt;
+    if (actor.timer > 0) return;
+    if (actor.errand === 'fetch') {
+      actor.errand = 'bring';
+      actor.next = spot(active(), BUILDER_OFF);
+    } else {
+      actor.errand = 'fetch';
+      actor.next = pile();
+    }
   }
 
   /**
@@ -725,6 +780,11 @@ export class People {
     return this.roadside(end, to, Math.min(1, (past - corners.length + 1) / last));
   }
 }
+
+/** البنّاؤون بالمربعات: ما بينهم، وبعدهم عن السور، وسرعتهم / Builders in tiles: the space between them, their distance from the wall, and their pace */
+const BUILDER_GAP = 0.45;
+const BUILDER_OFF = 0.16;
+const BUILDER_PACE = 2.2;
 
 /** ميل البائع إلى إحضار بضاعة بعد كل مساومة، وبُعد مخزونه خلفه، وتفرق الزوار أمام الكشك بالمربعات / How often a vendor fetches goods after haggling, how far behind the stock lies, and how visitors spread before a stall, in tiles */
 const FETCHING = 0.45;

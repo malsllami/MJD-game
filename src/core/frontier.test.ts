@@ -2,7 +2,8 @@
 // Surrounding forest tests: a first village fitting its facilities, clearing for a time, a cost and wood, and the random resources it reveals by level
 import { describe, expect, it } from 'vitest';
 import { seedDefinitions } from '../test/gas-harness';
-import { advance, annexCost, richnessOf, isFertile, checkPlacement, checkTorch, createInitialState, demolishRoads, depositAt, innerWalls, moveTorch, placeTorch, removeTorch, swapWall, tileKey, torchNear, wallLine, wallNear } from './economy';
+import { advance, annexCost, richnessOf, isFertile, checkPlacement, checkTorch, createInitialState, demolishRoads, depositAt, innerWalls, moveTorch, placeTorch, removeTorch, swapWall, tileKey, torchNear, wallLine } from './economy';
+import { lineNear } from '../world/line-pick';
 import { checkClearing, clearingParcel, drawDeposit, expansionQuota, isForestMode, startClearing } from './frontier';
 import { suggestStartSites } from './start-sites';
 import type { GameState, Tile } from './types';
@@ -39,10 +40,10 @@ describe('الغابة المحيطة / the surrounding forest', () => {
 
   it('السور يُختار بالضغط عليه، ويُزال خطه كاملًا، ويتحول إلى بوابة / the wall is picked by tapping, its whole line removed, and turned into a gate', () => {
     const north = site.z + R + 2;
-    const piece = wallNear(start, defs, { x: site.x + 2.5, z: north + 0.05 }, 0.14)!;
+    const piece = lineNear(start, { x: site.x + 2.5, z: north + 0.05 }, 0.14, (x, z) => ({ x, z }))!;
     expect(piece.edge).toBe(`h:${site.x + 2},${north}`);
-    expect(wallNear(start, defs, { x: site.x + 2.5, z: north - 0.5 }, 0.14)).toBeUndefined();
-    const line = wallLine(start, piece.edge);
+    expect(lineNear(start, { x: site.x + 2.5, z: north - 0.5 }, 0.14, (x, z) => ({ x, z }))).toBeUndefined();
+    const line = wallLine(start, defs, piece.edge);
     expect(line).toHaveLength(2 * R + 3);
     expect(demolishRoads(start, defs, line).state.walls).toHaveLength(start.walls.length - line.length);
     const gate = defs.buildings.find((b) => b.model === 'gate')!;

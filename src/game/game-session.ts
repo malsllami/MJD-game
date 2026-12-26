@@ -6,13 +6,16 @@ import {
   checkTorch, checkWallSwap, moveTorch, swapWall, placeBuilding, placeRoadPath, placeTorch, placeWallPath, removeTorch, resumeAfterAbsence, surveyTile,
   type Check, type Resume, type RoadPathResult,
 } from '../core/economy';
+import { planCity, type CityPlan, type LayoutId } from '../core/city-planner';
 import { checkClearing, startClearing } from '../core/frontier';
 import { checkTrade, trade, type Side } from '../core/market';
 import { openOutskirts } from '../core/outskirts';
 import { checkBuildingUpgrade, checkUpgrade, upgradeBuilding, upgradeGovernment } from '../core/progression';
 import type { BuildingDef, Deposit, GameDefinitions, GameState, Tile, World } from '../core/types';
 import { waterTheHomes } from '../core/village-water';
-import { spaceOldWall } from '../core/wall-spacing';
+import { moveLine, moveWallToBorder, type LinePlan } from '../core/line-move';
+import { layWallRoad } from '../core/wall-road';
+import { isRampart, spaceOldWall } from '../core/wall-spacing';
 import type { SaveService } from '../services/save-service';
 
 /** كيف بدأت الجلسة / How the session started */
@@ -117,9 +120,52 @@ export class GameSession {
     this.tick(now);
     let n = 0;
     const result = placeWallPath(this.current, this.defs, this.world, wall, edges, now, () => `w${now.toString(36)}-${n++}`);
-    this.current = result.state;
+    // السور يأتي معه طريقه الحجري مجانًا / The wall brings its stone road with it, for free
+    this.current = result.placed && isRampart(wall) ? layWallRoad(result.state, this.defs, this.world, now, wall.buildSeconds) : result.state;
     if (result.placed) this.persist();
     return result;
+  }
+
+  /** خطة نقل قطع مرسومة، بلا تغيير شيء / A plan for moving drawn pieces, changing nothing */
+  planLine(edges: readonly string[], by: { x: number; z: number }, now: number): LinePlan {
+    this.tick(now);
+    return moveLine(this.current, this.defs, this.world, edges, by, now, this.pieceIds(now));
+  }
+
+  /** خطة نقل السور كله إلى حدود القرية / A plan for moving the whole wall to the village's border */
+  planBorder(now: number): LinePlan {
+    this.tick(now);
+    return moveWallToBorder(this.current, this.defs, this.world, now, this.pieceIds(now));
+  }
+
+  /** اعتماد خطة نقل بعد حسابها من جديد على الحالة الآن / Approve a move plan, worked out again on the present state */
+  applyLine(replan: () => LinePlan): Check {
+    const plan = replan();
+    if (!plan.ok) return { ok: false, reason: plan.reason };
+    this.current = plan.state;
+    this.persist();
+    return { ok: true };
+  }
+
+  /** خطة تخطيط المدينة على نموذج، بلا تغيير شيء / A plan of the city on a layout model, changing nothing */
+  planCity(layout: LayoutId, now: number): CityPlan {
+    this.tick(now);
+    return planCity(this.current, this.defs, this.world, layout, now, this.pieceIds(now));
+  }
+
+  /** اعتماد نموذج: يُحسب من جديد على القرية الآن، ثم تُستبدل الحالة مرة واحدة / Approves a layout: worked out again on the village now, then the state is replaced in one step */
+  applyCity(layout: LayoutId, now: number): CityPlan {
+    const plan = this.planCity(layout, now);
+    if (plan.ok) {
+      this.current = plan.state;
+      this.persist();
+    }
+    return plan;
+  }
+
+  private pieceIds(now: number): () => string {
+    let n = 0;
+    return () => `m${now.toString(36)}-${n++}`;
   }
 
   /** ترقية مبنى الحكم إلى المستوى التالي / Upgrade the government building to the next level */

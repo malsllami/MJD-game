@@ -9,13 +9,14 @@ import { COMPOUND_ENTRANCE_X, compoundPlaza, TILE_METRES } from '../assets/villa
 import { APP_CONFIG } from '../config/app.config';
 import {
   buildingAt, buildingStatus, checkMove, checkPlacement, cornerPath, costShare, depositAt, edgeTiles, housingCapacity, isRoad,
-  autoRoadPath, capacityAt, edgeCorners, isSettlementTile, isUnderConstruction, isWall, netRates, placeWallPath, wallAt, nextStage, pathEdges, placeRoadPath, roadAt, stageById, surveyCost, tileKey, annexCost, knownDeposits, isTorch, movePercent, PAVING_MODELS, checkTorch, torchNear, torchPoint, wallNear, wallLine, innerWalls,
+  autoRoadPath, capacityAt, edgeCorners, isSettlementTile, isUnderConstruction, isWall, netRates, placeWallPath, wallAt, nextStage, pathEdges, placeRoadPath, roadAt, stageById, surveyCost, tileKey, annexCost, knownDeposits, isTorch, movePercent, PAVING_MODELS, checkTorch, torchNear, torchPoint, wallLine, innerWalls,
 } from '../core/economy';
 import { checkClearing, clearingParcel, expansionQuota, isForestMode, runningClearings, waterTiles } from '../core/frontier';
 import { canalNetwork, isCanal } from '../core/irrigation';
 import { governmentLevel, governmentLevelOf, levelOf, levelRow } from '../core/levels';
-import { placementAdvice, zoneTest } from '../core/placement-guide';
-import { isRampart, isWallSpaced, touchesWall, wallReach } from '../core/wall-spacing';
+import { buildSites, checkSite } from '../core/placement-guide';
+import { linkToCity, reservoirs } from '../core/reservoirs';
+import { isRampart, isWallSpaced, wallReach } from '../core/wall-spacing';
 import { mainStreet } from '../world/main-street';
 import { scatter } from '../assets/oasis-shapes';
 import type { BuildingDef, ContextCommand, EntityType, GameDefinitions, Tile, World, GameState } from '../core/types';
@@ -57,6 +58,12 @@ import { RingRoad } from '../world/ring-road';
 import { RoadLayout } from '../world/road-layout';
 import type { PathPoint } from '../world/winding-path';
 import { drawWater } from '../world/ponds';
+import { lineNear } from '../world/line-pick';
+import type { LinePlan } from '../core/line-move';
+import { groupOf, LAYOUTS, type Group, type LayoutId } from '../core/city-planner';
+import { isWallRoad } from '../core/wall-road';
+import { GROUPS } from '../ui/plan-preview';
+import { wallWorks } from '../core/wall-works';
 import type { GameSession } from './game-session';
 
 const TICK_MS = 250;
@@ -71,6 +78,10 @@ const BRANCH_MAX = 6;
 const DECOR_MODELS = new Set(['garden', 'park', 'pond']);
 /** بُعد الضغط عن قطعة السور الذي يختارها، بالمربعات / How close a tap must be to pick a wall piece, in tiles */
 const WALL_PICK_TILES = 0.14;
+/** عرض لمسة الإصبع بالبكسل، وأوسع مدى لاختيار القطع حتى يبقى وسط المربع له، وأضيقه بجوار المباني / A fingertip in pixels, the widest reach for picking pieces so a tile's middle stays its own, and the tightest beside buildings */
+const FINGER_PX = 24;
+const LINE_PICK_MAX = 0.3;
+const LINE_PICK_BESIDE_HOMES = 0.12;
 /** المستوى الذي تكتسب عنده بيوت الطين طوابق علوية / The level at which mud houses gain upper storeys */
 const GROWN_LEVEL = 3;
 /** عمق المدخل الخالي أمام البوابة الرئيسية وخلفها بالمربعات / How deep the clear approach is on each face of a main gate, in tiles */
@@ -96,6 +107,8 @@ type Mode =
   | { kind: 'road'; building: BuildingDef }
   | { kind: 'bulldoze' }
   | { kind: 'move'; uid: string }
+  /** نقل قطع مرسومة على الحواف بالسحب / Moving pieces drawn on edges, by dragging */
+  | { kind: 'line'; edges: string[]; name: string }
   /** وضع شعلة بالضغط على موضعها، أو نقل شعلة قائمة / Place a torch by tapping its spot, or move an existing one */
   | { kind: 'torch'; building: BuildingDef; movingUid?: string };
 
@@ -129,13 +142,21 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
   const firstRadius = defs.stages[0]?.territoryRadius ?? 0;
   let seenClearings = new Set<string>();
   let seenFound = session.state.foundDeposits?.length ?? 0;
-  // المواقع المقترحة للمبنى ملوّنة بالذهبي داخل المسموح / The building's suggested spots tinted gold within the allowed ones
-  const suggested = new TileSetFill(game.scene, world, new Color3(0.98, 0.8, 0.35), 0.22, 0.1);
+  // مواقع المبنى المختار: الأخضر مسموح والأحمر ممنوع / The chosen building's sites: green is allowed, red is not
+  const openSites = new TileSetFill(game.scene, world, new Color3(0.2, 0.85, 0.35), 0.38, 0.1);
+  const barredSites = new TileSetFill(game.scene, world, new Color3(0.9, 0.16, 0.12), 0.34, 0.1);
   // شبكة خضراء تظهر عند البناء والرسم، أو دائمًا بزر الشبكة / A green grid shown while building and drawing, or always via the grid button
   const grid = new GridLines(game.scene, world, new Color3(0.62, 1, 0.55), 0.3, 0.12);
   // طريق السور يلاصقه، فيراه كل من يرسم الطرق أو يمشي عليها في الموضع نفسه / The wall road hugs the wall, so all that draw or walk the roads see it in one place
   const roadLayout = new RoadLayout();
   const roadPreview = new GridLines(game.scene, world, new Color3(1, 0.85, 0.35), 1, 0.3, roadLayout);
+  // القطع في موضعها الجديد قبل تأكيد النقل / Pieces in their new place before the move is confirmed
+  const movePreview = new GridLines(game.scene, world, new Color3(0.4, 1, 0.5), 1, 0.32);
+  // مواضع المباني في نموذج التخطيط، كل مجموعة بلونها / The buildings' places in a layout model, each group in its colour
+  const planFills = Object.fromEntries(Object.entries(GROUPS).map(([group, { color }]) => [group, new TileSetFill(game.scene, world, Color3.FromHexString(color), 0.72, 0.16)])) as Record<Group, TileSetFill>;
+  let planLabels: { name: string; x: number; z: number }[] = [];
+  // ما لا يصح نقله إلى موضعه يظهر بالأحمر / Pieces that cannot move to their place show in red
+  const barredPreview = new GridLines(game.scene, world, new Color3(1, 0.3, 0.25), 1, 0.34);
   // الطريق الترابي ترسمه خامة الأرض حين تتوفر / The dirt road is painted by the ground texture when available
   const roads = new RoadNetwork(game.scene, world, byId, game.dayNight.lights, roadLayout, game.ground ? new Set(['road', 'paved-road']) : new Set());
   const ringRoad = new RingRoad(game.scene, world, game.shadows);
@@ -167,7 +188,7 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     return {
       hour: cityDay.hour, focus: tileSpot(world, target), distance: radius / world.settings.tileSize,
       markets: [...cityDay.openStalls, ...trading], carts: carts.moving.map((p) => tileSpot(world, p)), flocks: animals.places,
-      sites: buildings.filter((b) => now < b.completesAt || (b.upgradeCompletesAt ?? 0) > now).map(middle),
+      sites: buildings.filter((b) => now < b.completesAt || (b.upgradeCompletesAt ?? 0) > now).map(middle).concat(wallWorks(session.state, now).map((w) => ({ x: (w.from.x + w.to.x) / 2, z: (w.from.z + w.to.z) / 2 }))),
       gate: cityDay.gate ? { at: cityDay.gate.opening, open: cityDay.gateState.open } : null,
     };
   });
@@ -198,7 +219,7 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
   const buildBar = new BuildBar(hud.buildBar, defs, (b) => pickBuilding(b), (style) => thumbnails.get(style, era()));
   // على الجوال: فتح فئة بناء يغلق لوحات الشريط السفلي، وفتح إحداها يطوي بطاقات البناء
   // On phones: opening a build category closes the dock panels, and opening one of them folds the build cards
-  hud.buildBar.addEventListener('click', (e) => (e.target as HTMLElement).closest('[data-cat]') && toggleDockPanel(root, ''));
+  hud.buildBar.addEventListener('click', (e) => (e.target as HTMLElement).closest('[data-cat]') && (toggleDockPanel(root, ''), radial.close()));
   root.addEventListener('click', (e) => (e.target as HTMLElement).closest('[data-action="dock"]') && buildBar.setOpen(false));
   // لوحة داخل المبنى وأوامرها / The inside-the-building panel and its commands
   const panel = new BuildingPanel(
@@ -224,6 +245,8 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
         if (result.ok) refresh(true);
         return result;
       },
+      plan: (layout) => session.planCity(layout, Date.now()),
+      previewLayout: (layout) => previewLayout(layout),
       move: (uid) => {
         const def = byId.get(session.state.buildings.find((b) => b.uid === uid)?.buildingId ?? '');
         if (!def) return;
@@ -349,7 +372,7 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
   /** شبكة الدولة، ومعها المربع الذي حولها عند رسم السور لأنه يُبنى على طرفه / The nation's grid, plus the tile around it while drawing a wall, which stands on its far side */
   function showGrid(): void {
     const { territory } = session.state;
-    grid.showTiles(mode.kind === 'road' && isRampart(mode.building) && isWallSpaced(defs) ? [...wallReach(territory)] : territory);
+    grid.showTiles((mode.kind === 'line' || (mode.kind === 'road' && isRampart(mode.building))) && isWallSpaced(defs) ? [...wallReach(territory)] : territory);
   }
 
   function setMode(next: Mode): void {
@@ -359,37 +382,26 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     grid.setVisible(gridAlways || next.kind !== 'idle');
     buildBar.setArmed(next.kind === 'place' || next.kind === 'road' || next.kind === 'torch' ? next.building.id : null);
     roadPreview.clear();
+    barredPreview.clear();
+    movePreview.clear();
+    for (const fill of Object.values(planFills)) fill.clear();
+    planLabels = [];
     clearPreview();
-    game.setTileDrag(next.kind === 'road' ? gridDrawing(next.building) : next.kind === 'bulldoze' ? gridDrawing(null) : null);
+    game.setTileDrag(next.kind === 'road' ? gridDrawing(next.building) : next.kind === 'bulldoze' ? gridDrawing(null) : next.kind === 'line' ? lineDragging(next.edges, next.name) : null);
     refreshAllowed();
   }
 
-  /**
-   * المربعات المسموحة للوضع الحالي بإطار أخضر، والمقترحة منها لمنطقة المبنى بلون ذهبي
-   * Allowed tiles for the current mode in a green outline, and those suggested for the building's zone tinted gold
-   */
+  /** أرض الدولة للمبنى المختار أو المنقول: الأخضر موقعه، والأحمر ممنوع عليه / The nation's land for the chosen or moving building: green is its site, red is barred */
   function refreshAllowed(): void {
     const now = Date.now();
     const state = session.state;
     const current = mode;
-    if (current.kind !== 'place' && current.kind !== 'move') {
-      suggested.clear();
-      return allowed.clear();
-    }
-    const fits = (key: string): boolean => {
-      const [x, z] = key.split(',').map(Number);
-      const tile = tileAt(x, z);
-      if (current.kind === 'move') return checkMove(defs, world, state, current.uid, tile, now).ok;
-      const b = current.building;
-      if (isSettlementTile(state, x, z) || buildingAt(state, x, z) || !b.allowedTerrain.includes(tile.terrainId)) return false;
-      if (isWallSpaced(defs) && touchesWall(state, defs, x, z)) return false;
-      return !b.requiresDeposit || !!depositAt(world, state, x, z, b.requiresDeposit);
-    };
-    const fitting = state.territory.filter(fits);
-    allowed.show(fitting);
-    const def = current.kind === 'place' ? current.building : byId.get(state.buildings.find((b) => b.uid === current.uid)?.buildingId ?? '');
-    const inZone = def ? zoneTest(defs, state, def, now) : null;
-    suggested.show(inZone ? fitting.filter((k) => inZone(...(k.split(',').map(Number) as [number, number]))) : []);
+    const uid = current.kind === 'move' ? current.uid : undefined;
+    const def = current.kind === 'place' ? current.building : byId.get(state.buildings.find((b) => b.uid === uid)?.buildingId ?? '');
+    const sites = def ? buildSites(defs, world, state, def, now, uid) : { open: [], barred: [] };
+    openSites.show(sites.open);
+    barredSites.show(sites.barred);
+    allowed.show(sites.open);
   }
 
   /** اختيار بطاقة: طريق للرسم، أو مبنى يُعاين على المربع المحدد أو ينتظر مربعًا / Card pick: a road to draw, or a building */
@@ -415,8 +427,8 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     setMode({ kind: 'place', building: b });
     if (target && session.state.territory.includes(tileKey(target.x, target.z)) && !buildingAt(session.state, target.x, target.z)) return previewBuild(b, target);
     const hint = b.requiresDeposit ? ` على ${defs.deposits.find((d) => d.resourceId === b.requiresDeposit)?.name ?? 'مكمن'} مكتشف` : '';
-    const zone = zoneTest(defs, session.state, b, Date.now()) ? '؛ المربعات الذهبية هي المقترحة' : '';
-    toast.show(`اختر مربعًا أخضر${hint} لمعاينة ${b.name}${zone}، ثم أكّد بعلامة ✓`, zone ? 5000 : 3500);
+    if (!buildSites(defs, world, session.state, b, Date.now()).open.length) return toast.show(`لا موقع خالٍ يناسب ${b.name}${hint}؛ اقطع قطعة غابة لتوسيع الأرض`, 6000);
+    toast.show(`الأخضر مواقع ${b.name}${hint}، والأحمر ممنوع. اختر مربعًا أخضر ثم أكّد بعلامة ✓`, 5000);
   }
 
   /** معاينة المبنى على المربع مع شريط تأكيد / Preview the building on the tile with a confirmation bar */
@@ -431,16 +443,13 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     const planned = road && path?.length ? placeRoadPath(session.state, defs, world, road, path, now, () => 'preview') : null;
     const autoRoad = planned && !planned.stoppedBy ? path! : [];
     const roadCost = road ? Object.fromEntries(Object.entries(road.cost).map(([id, n]) => [id, n * (planned?.placed ?? 0)])) : {};
-    const check = checkPlacement(defs, world, autoRoad.length ? planned!.state : session.state, b, tile, now);
+    const placing = checkPlacement(defs, world, autoRoad.length ? planned!.state : session.state, b, tile, now);
+    const check = placing.ok ? checkSite(defs, world, session.state, b, tile, now, formatNumber) : placing;
     roadPreview.showEdges(autoRoad, new Color3(1, 0.85, 0.35));
-    // موقع مسموح لكنه خارج المنطقة المقترحة: تنبيه يشرح السبب ويبقى البناء متاحًا
-    // An allowed spot outside the suggested zone: a note explains why and building stays available
-    const advice = check.ok ? placementAdvice(defs, session.state, b, tile, now, formatNumber) : null;
-    ghost.show(partsFor(styleOf(b), `preview-${b.id}`, era()), tile, !check.ok ? 'bad' : advice ? 'warn' : 'ok');
-    if (advice) toast.show(advice, 6000);
+    ghost.show(partsFor(styleOf(b), `preview-${b.id}`, era()), tile, check.ok ? 'ok' : 'bad');
     const roadText = autoRoad.length ? ` · طريق تلقائي ${formatNumber(planned!.placed)} قطعة (${costText(roadCost)})` : '';
     const detail = check.ok ? `${formatDuration(b.buildSeconds)} · ${costText(b.cost)}${roadText}` : (planned?.stoppedBy ?? check.reason);
-    confirm.show(labelAbove(tile.x, tile.z, 0.6), b.name, detail, check.ok, () => tryBuild(b, tile, autoRoad), clearPreview, '', advice ? 'موقع غير مقترح' : '');
+    confirm.show(labelAbove(tile.x, tile.z, 0.6), b.name, detail, check.ok, () => tryBuild(b, tile, autoRoad), clearPreview);
   }
 
   function clearPreview(): void {
@@ -538,20 +547,21 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     if (mode.kind === 'torch') return previewTorch(mode.building, at, mode.movingUid);
     if (mode.kind === 'place') return previewBuild(mode.building, tile);
     if (mode.kind === 'move') return previewMove(mode.uid, tile);
-    if (mode.kind === 'road' || mode.kind === 'bulldoze') return;
+    if (mode.kind === 'road' || mode.kind === 'bulldoze' || mode.kind === 'line') return;
     // السور يُختار من أي جزء يراه اللاعب منه، لا من أسفله فقط / A wall is picked by any part the player sees, not only its foot
     const seen = villageWall.pick(sight);
-    const piece = session.state.walls.find((w) => w.edge === seen) ?? wallNear(session.state, defs, at, WALL_PICK_TILES);
+    const busy = !!buildingAt(session.state, tile.x, tile.z) || isSettlementTile(session.state, tile.x, tile.z);
+    const piece = session.state.walls.find((w) => w.edge === seen) ?? lineNear(session.state, at, busy ? LINE_PICK_BESIDE_HOMES : fingerReach(), (x, z) => roadLayout.shown(x, z));
     selected = tile;
     game.highlight(piece ? null : tile);
     parcelPreview.clear();
     // الضغط قرب شعلة يفتح أوامرها: نقل أو إزالة / Tapping near a torch opens its commands: move or remove
     const lit = torchNear(session.state, at, TORCH_PICK_TILES);
     if (lit) return openTorch(lit.uid);
-    // الضغط على قطعة سور أو بوابة يفتح أوامرها / Tapping a wall or gate piece opens its commands
+    // الضغط على أي قطعة مرسومة (سور أو طريق أو قناة أو جدول) يفتح أوامرها / Tapping any drawn piece (wall, road, canal or stream) opens its commands
     if (piece) {
       const [[ax, az], [bx, bz]] = edgeCorners(piece.edge);
-      return openWall(piece.edge, { x: (ax + bx) / 2, z: (az + bz) / 2 });
+      return openLine(piece.edge, { x: (ax + bx) / 2, z: (az + bz) / 2 });
     }
     // الضغط على مبنى يدخل إليه: تقترب الكاميرا وتفتح لوحته؛ والمربع الفارغ يفتح القائمة الدائرية
     // Tapping a building enters it: the camera closes in and its panel opens; an empty tile opens the radial menu
@@ -571,6 +581,13 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     }
     radial.open(game.tileAnchor(tile), describe(tile), (cmd) => runCommand(cmd, tile));
   });
+
+  /** مدى اختيار القطع بالإصبع بالمربعات، يتسع مع ابتعاد الكاميرا / How near a finger picks pieces, in tiles, widening as the camera moves away */
+  function fingerReach(): number {
+    const { radius, fov } = game.camera.camera;
+    const tilesPerPixel = (2 * radius * Math.tan(fov / 2)) / window.innerHeight / world.settings.tileSize;
+    return Math.min(LINE_PICK_MAX, Math.max(WALL_PICK_TILES, tilesPerPixel * FINGER_PX));
+  }
 
   /** موضع نقطة حرة فوق الأرض / A free point's spot above the ground */
   const pointAbove = (p: { x: number; z: number }, lift: number) => {
@@ -595,33 +612,121 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
   }
 
   /**
-   * أوامر قطعة السور: إزالتها، أو إزالة خطها المستقيم كاملًا، أو تحويلها إلى بوابة أو إلى سور
-   * A wall piece's commands: remove it, remove its whole straight line, or turn it into a gate or back into a wall
+   * أوامر أي قطعة مرسومة على الحواف (سور أو بوابة أو طريق أو قناة أو جدول): نقلها أو إزالتها، وحدها أو مع خطها المستقيم
+   * The commands of any piece drawn on edges (wall, gate, road, canal or stream): move or remove it, alone or with its straight line
    */
-  function openWall(edge: string, at: { x: number; z: number }): void {
-    const piece = session.state.walls.find((w) => w.edge === edge);
+  function openLine(edge: string, at: { x: number; z: number }): void {
+    const { state } = session;
+    const piece = wallAt(state, edge) ?? roadAt(state, edge);
     const def = piece && byId.get(piece.buildingId);
     if (!piece || !def) return;
-    const line = wallLine(session.state, edge);
-    const other = def.model === 'canal' ? undefined : defs.buildings.find((b) => b.model === (def.model === 'gate' ? 'wall' : 'gate'));
+    const line = wallLine(state, defs, edge);
+    const rampart = isRampart(def);
+    const other = rampart ? defs.buildings.find((b) => b.model === (def.model === 'gate' ? 'wall' : 'gate')) : undefined;
+    const many = line.length > 1;
     const commands: ContextCommand[] = [
-      { id: 'wall-remove', name: 'إزالة القطعة', icon: 'demolish' },
-      ...(line.length > 1 ? [{ id: 'wall-line', name: `إزالة الخط (${formatNumber(line.length)})`, icon: 'demolish' }] : []),
+      ...(many ? [{ id: 'line-move', name: `نقل الخط (${formatNumber(line.length)})`, icon: 'move' }] : []),
+      { id: 'piece-move', name: many ? 'نقل القطعة' : 'نقل', icon: 'move' },
+      { id: 'piece-remove', name: many ? 'إزالة القطعة' : 'إزالة', icon: 'demolish' },
+      ...(many ? [{ id: 'line-remove', name: `إزالة الخط (${formatNumber(line.length)})`, icon: 'demolish' }] : []),
       ...(other ? [{ id: 'wall-swap', name: `تحويل إلى ${other.name}`, icon: other.model === 'gate' ? 'shield' : 'build' }] : []),
+      ...(rampart && isWallSpaced(defs) && session.planBorder(Date.now()).moved ? [{ id: 'wall-border', name: 'إلى الحدود الجديدة', icon: 'shield' }] : []),
     ];
-    const subtitle = `الإزالة تسترد ${formatNumber(defs.world.demolishRefundPercent)}٪ · ارسم ${def.model === 'canal' ? 'قناة' : 'سورًا'} جديدًا من قائمة المرافق`;
-    radial.open(pointAbove(at, 0.1), { title: def.name, subtitle, commands }, (cmd) => {
+    const refund = isWallRoad(piece) ? 'طريق السور مجاني فلا تسترد إزالته شيئًا' : `الإزالة تسترد ${formatNumber(defs.world.demolishRefundPercent)}٪`;
+    radial.open(pointAbove(at, 0.1), { title: def.name, subtitle: `النقل مجاني · ${refund}`, commands }, (cmd) => {
       radial.close();
+      if (cmd.id === 'line-move' || cmd.id === 'piece-move') return setMode({ kind: 'line', edges: cmd.id === 'line-move' ? line : [edge], name: def.name });
+      if (cmd.id === 'wall-border') return moveToBorder();
       if (cmd.id === 'wall-swap' && other) {
         const result = session.swapWall(edge, other, Date.now());
         toast.show(result.ok ? `تحولت القطعة إلى ${other.name}` : result.reason);
       } else {
-        const edges = cmd.id === 'wall-line' ? line : [edge];
-        const removed = session.demolishRoads(edges, Date.now());
-        toast.show(`أُزيلت ${formatNumber(removed)} قطعة واسترددت ${formatNumber(defs.world.demolishRefundPercent)}٪ من تكلفتها`);
+        const removed = session.demolishRoads(cmd.id === 'line-remove' ? line : [edge], Date.now());
+        toast.show(`أُزيلت ${formatNumber(removed)} قطعة ${def.name}`);
       }
       refresh(true);
     });
+  }
+
+  /** ملخص خطة نقل: ما ينتقل مجانًا وما يُبنى بثمنه وما يُزال / A move plan in brief: what moves for free, what is built at its price and what is removed */
+  const planText = (plan: LinePlan): string => [
+    `تنتقل ${formatNumber(plan.moved)} قطعة مجانًا`,
+    plan.added ? `تُبنى ${formatNumber(plan.added)} جديدة (${costText(plan.cost)})` : '',
+    plan.removed ? `تُزال ${formatNumber(plan.removed)} زائدة` : '',
+  ].filter(Boolean).join(' · ');
+
+  /** يعرض الخطة على الأرض وينتظر التأكيد؛ ما يترك أثرًا كفتحة في السور يحتاج تأكيدًا ثانيًا / Shows the plan on the ground and waits; what leaves a mark, such as a gap in the wall, needs a second confirmation */
+  function confirmPlan(title: string, replan: () => LinePlan, done: () => void, note = 'اسحب لتغيير الموضع. لا يتغير شيء قبل التأكيد', agreed = false): void {
+    const plan = replan();
+    const barred = new Set(plan.blocked);
+    roadPreview.showEdges([]);
+    movePreview.showEdges(plan.edges.filter((e) => !barred.has(e)));
+    barredPreview.showEdges(plan.blocked);
+    const warning = plan.warnings.join('، ');
+    const hint = agreed ? 'اضغط «تأكيد» مرة أخرى إن كنت تريد ذلك فعلًا' : note;
+    confirm.show(null, title, plan.ok ? planText(plan) : plan.reason, plan.ok, () => {
+      if (warning && !agreed) return confirmPlan(title, replan, done, note, true);
+      const result = session.applyLine(replan);
+      toast.show(result.ok ? `${title}: تم` : result.reason);
+      if (result.ok) done();
+      refresh(true);
+    }, () => setMode({ kind: 'idle' }), hint, warning);
+  }
+
+  /** نقل السور القديم كله إلى حدود القرية بعد التوسع / Moves the whole old wall to the village's border after it grew */
+  function moveToBorder(): void {
+    closeSelection();
+    setMode({ kind: 'idle' });
+    confirmPlan('نقل السور إلى الحدود الجديدة', () => session.planBorder(Date.now()), () => setMode({ kind: 'idle' }), 'الخط الأخضر موضعه الجديد. لا يتغير شيء قبل التأكيد');
+  }
+
+  /** نموذج تخطيط على الأرض: المواضع الجديدة بألوانها وأسمائها، والشوارع، وملخص ينتظر الاعتماد / A layout model on the ground: the new places in colour with names, the streets, and a summary awaiting approval */
+  function previewLayout(layout: LayoutId): void {
+    closeSelection();
+    setMode({ kind: 'idle' });
+    const plan = session.planCity(layout, Date.now());
+    const { name } = LAYOUTS.find((l) => l.id === layout)!;
+    const groupAt = (uid: string) => groupOf(byId.get(session.state.buildings.find((b) => b.uid === uid)!.buildingId)!, defs);
+    for (const group of Object.keys(planFills) as Group[]) planFills[group].show(plan.moved.filter((m) => groupAt(m.uid) === group).map((m) => tileKey(m.to.x, m.to.z)));
+    planLabels = plan.moved.map((m) => ({ name: m.name, ...m.to }));
+    roadPreview.showEdges(plan.roadsAdded);
+    const at = game.tileAnchor(settlementTile);
+    game.camera.focus(at.x, at.z);
+    const summary = [
+      `ينتقل ${formatNumber(plan.moved.length)} مبنى`,
+      `التكلفة: ${costText(plan.cost) || 'مجانًا'}`,
+      plan.roadsAdded.length ? `${formatNumber(plan.roadsAdded.length)} قطعة شارع${plan.roadsPaid ? ` منها ${formatNumber(plan.roadsPaid)} جديدة بثمنها` : ''}` : '',
+      plan.roadsRemoved ? `تُزال ${formatNumber(plan.roadsRemoved)} قطعة طريق` : '',
+      plan.wallMoved ? `ينتقل السور إلى الحدود الجديدة` : '',
+    ].filter(Boolean).join(' · ');
+    const stuck = plan.stuck.length ? `يبقى مكانه: ${plan.stuck.map((s) => `${s.name} (${s.reason})`).join('، ')}` : '';
+    confirm.show(null, `التخطيط ${name}`, plan.ok ? summary : plan.reason, plan.ok, () => {
+      const result = session.applyCity(layout, Date.now());
+      toast.show(result.ok ? `أُعيد ترتيب المدينة على التخطيط ${name}` : result.reason, 5000);
+      setMode({ kind: 'idle' });
+      refresh(true);
+    }, () => setMode({ kind: 'idle' }), 'القنوات والآبار والمزارع والمناجم لا تتحرك. لا يتغير شيء قبل الاعتماد', stuck);
+    refresh(true);
+  }
+
+  /** سحب القطع المختارة بمقدار مربعات مع معاينة موضعها / Dragging the chosen pieces by whole tiles with a preview of their place */
+  function lineDragging(edges: string[], name: string) {
+    const by = { x: 0, z: 0 };
+    let from = { x: 0, z: 0 };
+    movePreview.showEdges(edges);
+    toast.show(`اسحب على الأرض لتحريك ${name}، ثم أكّد`, 5000);
+    const preview = () => confirmPlan(`نقل ${name}`, () => session.planLine(edges, by, Date.now()), () => setMode({ kind: 'idle' }));
+    return {
+      start(at: DragPoint) {
+        from = { x: at.corner.x - by.x, z: at.corner.z - by.z };
+      },
+      move(at: DragPoint) {
+        by.x = at.corner.x - from.x;
+        by.z = at.corner.z - from.z;
+        preview();
+      },
+      end: preview,
+    };
   }
 
   /** أوامر الشعلة: نقل أو إزالة / A torch's commands: move or remove */
@@ -648,10 +753,9 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     const placed = session.state.buildings.find((b) => b.uid === uid);
     const def = placed && byId.get(placed.buildingId);
     if (!placed || !def) return setMode({ kind: 'idle' });
-    const check = checkMove(defs, world, session.state, uid, tile, Date.now());
-    const advice = check.ok ? placementAdvice(defs, session.state, def, tile, Date.now(), formatNumber) : null;
-    ghost.show(partsFor(styleOf(def), uid, levelEra(levelOf(placed, Date.now()))), tile, !check.ok ? 'bad' : advice ? 'warn' : 'ok');
-    if (advice) toast.show(advice, 6000);
+    const moving = checkMove(defs, world, session.state, uid, tile, Date.now());
+    const check = moving.ok ? checkSite(defs, world, session.state, def, tile, Date.now(), formatNumber, uid) : moving;
+    ghost.show(partsFor(styleOf(def), uid, levelEra(levelOf(placed, Date.now()))), tile, check.ok ? 'ok' : 'bad');
     const detail = check.ok ? `تكلفة النقل ${costText(costShare(def.cost, movePercent(defs, session.state, Date.now()))) || 'مجانًا'}` : check.reason;
     confirm.show(labelAbove(tile.x, tile.z, 0.6), `نقل ${def.name}`, detail, check.ok, () => {
       const result = session.move(uid, tile, Date.now());
@@ -698,11 +802,40 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
       const offer = `قطعة 3 × 3 · ${formatDuration(defs.world.clearingSeconds)} · ${costText(annexCost(defs))} · تعطي ${formatNumber(defs.world.clearingWood)} خشب${left}`;
       return { title: 'غابة', subtitle: check.ok ? offer : check.reason, commands: all.filter((c) => c.id !== 'build' && c.id !== 'road' && c.id !== 'roads') };
     }
+    const pond = reservoirs(state, defs, Date.now()).find((r) => r.tiles.includes(tileKey(tile.x, tile.z)));
+    if (pond) {
+      const size = `${formatNumber(pond.tiles.length)} مربعات`;
+      const gives = `${formatNumber(pond.perMinute)} ماء في الدقيقة`;
+      return { title: 'مسطح مائي', subtitle: pond.joined ? `${size} · موصول بالمدينة · يعطي ${gives}` : `${size} · غير موصول. صِله بقناة ليعطي ${gives}`, commands: pond.joined ? [] : [{ id: 'join-pond', name: 'وصل بالمدينة', icon: 'water' }] };
+    }
     const title = deposit ? (depositTypeById.get(deposit.typeId)?.name ?? '') : (terrain?.name ?? '');
     const subtitle = `${coords} · ${owned ? 'داخل الدولة' : 'خارج الدولة'}`;
     // داخل الدولة لا معنى لقطع الغابة / Inside the nation clearing makes no sense
     const commands = forest ? all.filter((c) => c.id !== 'annex') : all;
     return { title, subtitle, commands };
+  }
+
+  /** يعرض أقصر قناة من المسطح إلى المدينة بثمنها، ويشقها بعد التأكيد / Shows the shortest canal from the body to the city with its price, and digs it once confirmed */
+  function joinPond(tile: Tile): void {
+    const now = Date.now();
+    const pond = reservoirs(session.state, defs, now).find((r) => r.tiles.includes(tileKey(tile.x, tile.z)));
+    const canal = defs.buildings.find(isCanal);
+    const path = pond && linkToCity(session.state, defs, world, pond, now);
+    if (!pond || !canal || !path) return toast.show('لا مسار خاليًا من البركة إلى المدينة؛ انقل ما يسد الطريق أو ارسم القناة بنفسك', 6000);
+    const dry = placeWallPath(session.state, defs, world, canal, path, now, () => 'preview');
+    const cost = Object.fromEntries(Object.entries(canal.cost).map(([id, n]) => [id, n * path.length]));
+    const ok = !dry.stoppedBy;
+    movePreview.showEdges(path);
+    const clear = () => {
+      movePreview.clear();
+      confirm.hide();
+    };
+    confirm.show(null, 'وصل المسطح بالمدينة', ok ? `${formatNumber(path.length)} قطعة قناة · ${costText(cost)} · يعطي ${formatNumber(pond.perMinute)} ماء في الدقيقة` : dry.stoppedBy!, ok, () => {
+      const result = session.placeWall(canal, path, Date.now());
+      toast.show(result.placed ? 'بدأ شق القناة؛ يزيد ماء المدينة عند اكتمالها' : (result.stoppedBy ?? ''));
+      clear();
+      refresh(true);
+    }, clear, 'القناة تروي المزارع التي تمر بها أيضًا');
   }
 
   /** أحدث طريق مفتوح في المرحلة الحالية / The latest road unlocked at the current stage */
@@ -717,6 +850,9 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     const state = session.state;
     const placed = buildingAt(state, tile.x, tile.z);
     switch (cmd.id) {
+      case 'join-pond':
+        radial.close();
+        return joinPond(tile);
       case 'build': {
         if (isSettlementTile(state, tile.x, tile.z) || placed || !state.territory.includes(tileKey(tile.x, tile.z))) {
           return toast.show('اختر مربعًا فارغًا داخل حدود الدولة للبناء عليه');
@@ -971,6 +1107,11 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     // لافتات: مبنى الحكم، والمكامن المكتشفة، وعدّاد ما يُبنى، وتحذير المتوقف
     // Labels: the government building, discovered deposits, construction timers, stopped warnings
     const keep = new Set<string>(['settlement']);
+    planLabels.forEach(({ name, x, z }) => {
+      const key = `plan-${name}-${x},${z}`;
+      keep.add(key);
+      labels.set(key, name, labelAbove(x, z, 0.35), 'pin-deposit');
+    });
     labels.set('settlement', `${governmentName} · ${governmentLevel(defs, state).name}`, labelAbove(settlementTile.x, settlementTile.z, compoundTiles > 1 ? 2.2 : 1.5));
     for (const d of knownDeposits(world, state)) {
       // ما كشفه قطع الغابة يبقى اسمه ظاهرًا حتى تُبنى عليه منشأته / What clearing revealed keeps its name shown until a facility is built on it
@@ -1000,7 +1141,7 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
       toast.show(`اكتمل قطع الغابة وانضمت القطعة مع ${formatNumber(defs.world.clearingWood)} خشب؛ أرض بلا موارد`, 5000);
     }
     if (finished && innerWalls(state, defs).length) {
-      window.setTimeout(() => toast.show('صار جزء من السور القديم داخل القرية؛ اضغط عليه لإزالته أو أزل خطه كاملًا، ثم ابنِ السور على الحدود الجديدة', 8000), 7200);
+      window.setTimeout(() => toast.show('صار جزء من السور القديم داخل القرية', 12000, { label: 'انقله إلى الحدود الجديدة', run: moveToBorder }), 7200);
     }
     seenFound = found.length;
     for (const b of state.buildings) {

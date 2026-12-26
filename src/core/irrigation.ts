@@ -9,9 +9,9 @@ import type { BuildingDef, GameDefinitions, GameState, PlacedBuilding } from './
 /** القناة تُرسم على الحواف مثل الطريق / A canal is drawn on edges like a road */
 export const isCanal = (def: BuildingDef | undefined): boolean => !!def && def.model === 'canal';
 
-/** زوايا مصادر الماء: أركان مربعات بئر القرية والآبار المبنية المكتملة / Source corners: the corners of the village well's tiles and finished built wells */
+/** زوايا مصادر الماء: أركان مربعات بئر القرية وبرك الدولة والآبار المبنية المكتملة / Source corners: the corners of the village well's tiles, the nation's ponds and finished built wells */
 export function sourceCorners(state: GameState, defs: GameDefinitions, now: number): Set<string> {
-  const tiles = [...(state.springs ?? [])];
+  const tiles = [...(state.springs ?? []), ...(state.ponds ?? [])];
   for (const b of state.buildings) {
     if (defs.buildings.find((d) => d.id === b.buildingId)?.model === 'well' && !isUnderConstruction(b, now)) tiles.push(tileKey(b.x, b.z));
   }

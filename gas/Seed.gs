@@ -87,6 +87,7 @@ const FOREST_FRONTIER = {
   fertileWaterDistance: 2,
   fertileAwayPercent: 25,
   irrigationSpeedPercent: 125,
+  pondWaterPerTile: 2,
   gateOpenHour: 5.5,
   gateCloseHour: 18.5,
   marketOpenHour: 6.5,

@@ -19,9 +19,12 @@ export const ICON_SPRITE = `
   <symbol id="i-gold" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="currentColor"/><circle cx="8" cy="8" r="3" fill="none" stroke="rgba(0,0,0,.35)" stroke-width="1.5"/></symbol>
   <symbol id="i-pop" viewBox="0 0 16 16"><circle cx="8" cy="5" r="3" fill="currentColor"/><path fill="currentColor" d="M2 15c0-4 3-6 6-6s6 2 6 6z"/></symbol>
   <symbol id="i-shield" viewBox="0 0 16 16"><path fill="currentColor" d="M8 1l6 2v5c0 4-3 6-6 7-3-1-6-3-6-7V3z"/></symbol>
+  <symbol id="i-down" viewBox="0 0 16 16"><path stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none" d="M3 6l5 5 5-5"/></symbol>
   <symbol id="i-army" viewBox="0 0 16 16"><path stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M3 3l10 10M13 3L3 13"/></symbol>
   <symbol id="i-lab" viewBox="0 0 16 16"><path fill="currentColor" d="M6 1h4v5l4 8H2l4-8z"/></symbol>
   <symbol id="i-ally" viewBox="0 0 16 16"><circle cx="5" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="11" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+  <symbol id="i-hammer" viewBox="0 0 16 16"><path fill="currentColor" d="M2.5 4.5L6 1.5h5l2.5 2V6h-3L9 5 7.8 6.2l6 6.3-1.9 1.9-6.2-6.1L4.5 7z"/></symbol>
+  <symbol id="i-palace" viewBox="0 0 16 16"><path fill="currentColor" d="M8 1l7 4v1.5H1V5zM2.5 7.5h2v5h-2zm4.5 0h2v5H7zm4.5 0h2v5h-2zM1 13.5h14V15H1z"/></symbol>
   <symbol id="i-build" viewBox="0 0 16 16"><path fill="currentColor" d="M2 14V7l6-5 6 5v7h-4v-4H6v4z"/></symbol>
   <symbol id="i-road" viewBox="0 0 16 16"><path fill="currentColor" d="M5 1h2v14H2zm4 0h2l3 14H9z"/></symbol>
   <symbol id="i-sound" viewBox="0 0 16 16"><path fill="currentColor" d="M1 6h3l4-4v12l-4-4H1z"/><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" d="M10.5 5.5a3.5 3.5 0 0 1 0 5M12.7 3.3a6.6 6.6 0 0 1 0 9.4"/></symbol>

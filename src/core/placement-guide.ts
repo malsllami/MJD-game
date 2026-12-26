@@ -1,9 +1,10 @@
-// مسؤولية الملف: توجيه البناء — المواقع المقترحة لكل مبنى حسب منطقته، وتنبيه يشرح السبب دون أن يمنع البناء
-// File responsibility: placement guidance — suggested spots per building by its zone, and a note explaining why, without blocking the build
+// مسؤولية الملف: توجيه البناء — منطقة كل مبنى، ومواقعه المسموحة والممنوعة على أرض الدولة، وسبب المنع
+// File responsibility: placement guidance — each building's zone, its allowed and barred sites on the nation's land, and why a site is barred
 
-import { connectedRoads, hasRoadAccess, isFertile, tileKey } from './economy';
+import { buildingAt, checkMove, connectedRoads, type Check, depositAt, hasRoadAccess, isFertile, isSettlementTile, isWaterTile, tileKey } from './economy';
 import { barredToOutworks, isOutwork } from './outskirts';
-import type { BuildingDef, GameDefinitions, GameState } from './types';
+import { isWallSpaced, touchesWall } from './wall-spacing';
+import type { BuildingDef, GameDefinitions, GameState, World } from './types';
 
 /** بعد المربع عن مبنى الحكم بعدد المربعات (الأقطار تُحسب خطوة) / Tile distance from the government building (diagonals count as one) */
 function distanceToGovernment(state: GameState, x: number, z: number): number {
@@ -80,4 +81,40 @@ export function placementAdvice(
     default:
       return null;
   }
+}
+
+/** مواقع المبنى على أرض الدولة / A building's sites on the nation's land */
+export interface BuildSites {
+  open: string[];
+  barred: string[];
+}
+
+/**
+ * المربعات التي يُبنى عليها هذا المبنى وما هو ممنوع عليه: أرض تناسبه، خالية، بعيدة عن السور، وفي منطقته.
+ * إن امتلأت المنطقة فُتح ما يصلح خارجها حتى لا يعلق اللاعب، إلا المزارع فلا تقوم إلا على أرضها. movingUid مبنى يُنقل من مكانه
+ * The tiles this building may stand on and those barred to it: land that suits it, empty, off the wall and in its zone. Once the zone is full
+ * whatever fits outside it opens up so the player is never stuck, except farms, which stand only on their own land. movingUid is a building being moved
+ */
+export function buildSites(defs: GameDefinitions, world: World, state: GameState, def: BuildingDef, now: number, movingUid?: string): BuildSites {
+  const fits = (key: string): boolean => {
+    const [x, z] = key.split(',').map(Number);
+    const tile = world.tiles[z * world.settings.tilesX + x];
+    if (movingUid && !checkMove(defs, world, state, movingUid, tile, now).ok) return false;
+    if (isSettlementTile(state, x, z) || buildingAt(state, x, z) || isWaterTile(world, x, z) || !def.allowedTerrain.includes(tile.terrainId)) return false;
+    if (isWallSpaced(defs) && touchesWall(state, defs, x, z)) return false;
+    return !def.requiresDeposit || !!depositAt(world, state, x, z, def.requiresDeposit);
+  };
+  const fitting = state.territory.filter(fits);
+  const inZone = def.requiresDeposit ? null : zoneTest(defs, state, def, now);
+  const zoned = inZone ? fitting.filter((k) => inZone(...(k.split(',').map(Number) as [number, number]))) : fitting;
+  const open = new Set(zoned.length || def.model === 'field' ? zoned : fitting);
+  return { open: [...open], barred: state.territory.filter((k) => !open.has(k)) };
+}
+
+/** هل المربع من مواقع المبنى؟ وإلا فالسبب / Is the tile one of the building's sites? Otherwise the reason */
+export function checkSite(
+  defs: GameDefinitions, world: World, state: GameState, def: BuildingDef, tile: { x: number; z: number }, now: number, format: (n: number) => string = String, movingUid?: string,
+): Check {
+  if (buildSites(defs, world, state, def, now, movingUid).open.includes(tileKey(tile.x, tile.z))) return { ok: true };
+  return { ok: false, reason: placementAdvice(defs, state, def, tile, now, format) ?? `${def.name} لا يُبنى هنا؛ اختر مربعًا أخضر` };
 }
