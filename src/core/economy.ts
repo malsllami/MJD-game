@@ -16,6 +16,7 @@ import { reservoirWater, waterResource } from './reservoirs';
 import { isWallRoad } from './wall-road';
 import { factorsOf, governmentLevelOf, housingAt } from './levels';
 import { balance, hasCentralStore, isCentralStore, subCapacities, tiersOf, type Tiers } from './central-store';
+import { armyFood, armySize, feedArmy, FOOD, settleRecruits, soldierBeds, type Army } from './army';
 import { settleTraining, trainedPool } from './training';
 import { addCapped, capacities, residentsByProfession, seedResidents, settle, staffing } from './workforce';
 
@@ -150,7 +151,11 @@ export function builtIds(state: GameState, now: number): Set<string> {
 export function unlockGaps(def: BuildingDef, state: GameState, defs: GameDefinitions, now: number): string[] {
   const gaps: string[] = [];
   const required = stageById(defs, def.stage);
-  if (required.order > stageById(defs, state.stage).order) gaps.push(`ترقية الدولة إلى ${required.name}`);
+  // مستوى الحكم المحدد للمبنى يحل محل شرط المرحلة / The building's own government level replaces the stage condition
+  const level = defs.world.buildingUnlocks[def.id];
+  if (level) {
+    if (governmentLevelOf(defs, state) < level) gaps.push(`مستوى الحكم ${level}`);
+  } else if (required.order > stageById(defs, state.stage).order) gaps.push(`ترقية الدولة إلى ${required.name}`);
   if (def.requiresTech) gaps.push('بحث لم يُنجز بعد');
   if (isCentralStore(def) && governmentLevelOf(defs, state) < defs.world.centralStoreLevel) gaps.push(`مستوى الحكم ${defs.world.centralStoreLevel}`);
   if (Math.floor(state.population) < def.requiredPopulation) gaps.push(`${def.requiredPopulation} نسمة`);
@@ -747,6 +752,17 @@ export function tradesNow(state: GameState, defs: GameDefinitions, now: number):
   return trainedPool(residentsByProfession(state.buildings, new Map(defs.buildings.map((b) => [b.id, b]))), state, defs.world.publicTrade, now);
 }
 
+/** أسرّة الجنود الآن / Soldiers' beds now */
+export function soldierBedsNow(state: GameState, defs: GameDefinitions, now: number): { any: number; guards: number } {
+  return soldierBeds(defs, state.buildings, runner(state, defs, now), (b) => factorsOf(defs, b, now).population);
+}
+
+/** هل في الدولة ثكنة عاملة؟ / Does the nation have running barracks? */
+export function hasBarracks(state: GameState, defs: GameDefinitions, now: number): boolean {
+  const running = runner(state, defs, now);
+  return !!defs.world.barracksBuilding && state.buildings.some((b) => b.buildingId === defs.world.barracksBuilding && running(b));
+}
+
 /** هل في الدولة مدرسة عاملة؟ / Does the nation have a running school? */
 export function hasSchool(state: GameState, defs: GameDefinitions, now: number): boolean {
   const running = runner(state, defs, now);
@@ -894,6 +910,8 @@ export function advance(state: GameState, defs: GameDefinitions, world: World, n
   const water = waterResource(defs);
   const central = hasCentralStore(state, defs);
   let held = state.central ?? {};
+  // بلا جيش تبقى حقوله غائبة / Without an army its fields stay absent
+  let forces: Army = { ...(state.army && { army: state.army }), ...(state.recruits && { recruits: state.recruits }), ...(state.hungryMinutes !== undefined && { hungryMinutes: state.hungryMinutes }) };
 
   for (let from = state.lastTick; from < now; from += STEP_MS) {
     const to = Math.min(now, from + STEP_MS);
@@ -918,16 +936,19 @@ export function advance(state: GameState, defs: GameDefinitions, world: World, n
     }
     // المسطحات الموصولة تزيد الماء بقدر مساحتها / Joined water bodies add water by their size
     if (water) resources[water] = addCapped(resources[water] ?? 0, reservoirWater(current, defs, to) * ((to - from) / MINUTE_MS), caps[water] ?? Infinity);
+    // الجيش يأكل من المخزون، ومن اكتمل تجنيده ينضم / The army eats from the stock, and finished recruits join
+    forces = settleRecruits(feedArmy(forces, defs, resources, to - from), to);
     // الفائض إلى المخزن المركزي، ومنه تُزوَّد الفرعية عند النقص / The surplus goes to the central store, which refills the sub-stores when short
     if (central) held = balance(resources, held, caps, subCapacities(defs, buildings, byId, active, to), defs.world.centralRefillPercent);
     // السكان يتجهون نحو سعة المساكن العاملة / Residents move toward the capacity of operating homes
     const change = defs.world.populationGrowthPerMinute * ((to - from) / MINUTE_MS);
     buildings = settle(buildings, byId, (b) => (active(b) ? housingAt(byId.get(b.buildingId)!, factor(b).population) : 0), change);
   }
-  const population = buildings.reduce((sum, b) => sum + (b.residents ?? 0), 0);
+  // الجنود من سكان الدولة / Soldiers are part of the population
+  const population = buildings.reduce((sum, b) => sum + (b.residents ?? 0), armySize(forces));
   // قطع الغابة المكتمل ينضم للدولة / Completed forest clearings join the nation
   const { central: _held, ...rest } = state;
-  return withPonds(settleClearings({ ...settleTraining(rest, now), ...(central ? { central: held } : {}), buildings, resources, population, lastTick: now }, defs, world, now), world);
+  return withPonds(settleClearings({ ...settleTraining(rest, now), ...forces, ...(central ? { central: held } : {}), buildings, resources, population, lastTick: now }, defs, world, now), world);
 }
 
 /** برك العالم التي صارت داخل الدولة / The world's ponds now inside the nation */
@@ -962,6 +983,8 @@ export function rateBreakdown(state: GameState, defs: GameDefinitions, now: numb
     for (const [id, n] of Object.entries(def.production)) production[id] = (production[id] ?? 0) + n * efficiency;
     for (const [id, n] of Object.entries(def.consumption)) consumption[id] = (consumption[id] ?? 0) + n * efficiency;
   }
+  const eaten = armyFood(state, defs);
+  if (eaten) consumption[FOOD] = (consumption[FOOD] ?? 0) + eaten;
   const water = waterResource(defs);
   const joined = reservoirWater(state, defs, now);
   if (water && joined) production[water] = (production[water] ?? 0) + joined;
@@ -970,7 +993,8 @@ export function rateBreakdown(state: GameState, defs: GameDefinitions, now: numb
 
 /** سعة المساكن العاملة الآن / Capacity of operating housing now */
 export function housingCapacity(state: GameState, defs: GameDefinitions, now: number): number {
-  return state.buildings.reduce((sum, placed) => {
+  const beds = soldierBedsNow(state, defs, now);
+  return beds.any + beds.guards + state.buildings.reduce((sum, placed) => {
     if (buildingStatus(placed, state, defs, now).kind !== 'operating') return sum;
     const def = defs.buildings.find((b) => b.id === placed.buildingId);
     return sum + (def ? housingAt(def, factorsOf(defs, placed, now).population) : 0);

@@ -22,7 +22,7 @@ export interface RawTables {
   buildings: ({
     id: string; name: string; category: string; allowedTerrain: string[]; buildSeconds: number;
     requiresTech: string; stage: string; housing: number | null; model: string; requiresRoad: boolean; requiresDeposit?: string;
-    profession?: string; workers?: number | null; requiredPopulation?: number | null; requiredBuildings?: string[]; zone?: string;
+    profession?: string; workers?: number | null; requiredPopulation?: number | null; requiredBuildings?: string[]; zone?: string; soldierBeds?: number | null;
   } & Ordered)[];
   buildingCosts: { buildingId: string; resourceId: string; amount: number | null }[];
   buildingProduction: PerMinuteRow[];
@@ -36,6 +36,8 @@ export interface RawTables {
   professions?: Profession[];
   storage?: { buildingId: string; resourceId: string; capacity: number | null }[];
   marketPrices?: { resourceId: string; buyPrice: number | null; sellPrice: number | null }[];
+  /** اختيارية: لا يرسلها خادم أقدم من إضافة الجيش / Optional: absent from servers older than the army addition */
+  soldierTypes?: { id: string; name: string; rank: number | null; cost?: string[]; trainSeconds: number | null; foodPerMinute: number | null }[];
   /** اختيارية: لا يرسلها خادم أقدم من إضافة مستويات القرية / Optional: absent from servers older than the village levels addition */
   governmentLevels?: {
     level: number | null; name: string; stage: string; population: number | null; requiredBuildings?: string[]; upgradeCost?: string[];
@@ -130,6 +132,11 @@ const BACKWARD_COMPATIBLE: Partial<WorldSettings> = {
   trainingGold: 10,
   schoolBuilding: '',
   schoolTrainingPercent: 50,
+  // الجيش يعمل حين تصل أنواع جنوده من الشيت / The army works once its soldier types arrive from the sheet
+  buildingUnlocks: {},
+  barracksBuilding: '',
+  guardsHouse: '',
+  demotionMinutes: 10,
   // يوم المدينة شكلي، فيعمل بهذه الساعات حتى تصل من الشيت / The city's day is only visual, so it runs on these hours until the sheet provides them
   gateOpenHour: 5.5,
   gateCloseHour: 18.5,
@@ -190,7 +197,8 @@ function zoneOf(raw: string | undefined): PlacementZone | null {
 function worldSettings(raw: Partial<WorldSettings>): WorldSettings {
   const world = { ...BACKWARD_COMPATIBLE, ...raw } as WorldSettings;
   const mode = String(world.worldMode ?? '').trim().toLowerCase();
-  return { ...world, worldMode: mode === 'flat' ? 'flat' : 'continent' };
+  const unlocks: unknown = world.buildingUnlocks;
+  return { ...world, worldMode: mode === 'flat' ? 'flat' : 'continent', buildingUnlocks: Array.isArray(unlocks) ? parseAmounts(unlocks) : (world.buildingUnlocks ?? {}) };
 }
 
 /** جمع صفوف (مبنى، مورد، كمية) في قاموس لكل مبنى / Sum (building, resource, amount) rows per building */
@@ -264,6 +272,7 @@ export function assembleDefinitions(raw: RawTables, version: string): GameDefini
       requiredBuildings: (b.requiredBuildings ?? []).filter(Boolean),
       storage: storage.get(b.id) ?? {},
       zone: zoneOf(b.zone),
+      soldierBeds: b.soldierBeds ?? 0,
     })),
     stages,
     deposits: (raw.depositTypes ?? []).map(({ id, name, resourceId, place, count, icon, color }) => ({ id, name, resourceId, place, count: count ?? 0, icon, color })),
@@ -274,6 +283,8 @@ export function assembleDefinitions(raw: RawTables, version: string): GameDefini
     })),
     professions: (raw.professions ?? []).map(({ id, name, icon, color }: Profession) => ({ id, name, icon, color })),
     marketPrices: (raw.marketPrices ?? []).filter((p) => p.resourceId).map((p) => ({ resourceId: p.resourceId, buyPrice: p.buyPrice ?? 0, sellPrice: p.sellPrice ?? 0 })),
+    soldierTypes: [...(raw.soldierTypes ?? [])].filter((t) => t.id).sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0))
+      .map((t) => ({ id: t.id, name: t.name, cost: parseAmounts(t.cost), trainSeconds: t.trainSeconds ?? 0, foodPerMinute: t.foodPerMinute ?? 0 })),
     governmentLevels: governmentLevels(raw.governmentLevels, stages),
     buildingLevels: buildingLevels(raw.buildingLevels),
     startBuildings: [...(raw.startBuildings ?? [])].sort(byOrder).map((r) => r.buildingId).filter((id) => raw.buildings.some((b) => b.id === id)),

@@ -99,6 +99,11 @@ const WORLD_SETTINGS = [
   { key: 'تكلفة تدريب الساكن', field: 'trainingGold', type: 'number', description: 'الذهب الذي يُدفع مرة واحدة لتدريب ساكن واحد' },
   { key: 'مبنى المدرسة', field: 'schoolBuilding', type: 'string', description: 'معرف المبنى الذي يسرّع التدريب حين يعمل' },
   { key: 'مدة التدريب مع المدرسة', field: 'schoolTrainingPercent', type: 'number', description: 'مدة التدريب حين تعمل المدرسة كنسبة مئوية من المدة المعتادة' },
+  // إضافة الجيش (addArmy) / Army addition
+  { key: 'مستويات فتح المباني', field: 'buildingUnlocks', type: 'list', description: 'مستوى الحكم الذي يفتح المبنى بدل شرط المرحلة، بصيغة معرف المبنى:المستوى مفصولة بفاصلة' },
+  { key: 'مبنى الثكنة', field: 'barracksBuilding', type: 'string', description: 'معرف المبنى الذي يُجنَّد فيه المشاة والرماة والخيالة' },
+  { key: 'مبنى سكن الحراس', field: 'guardsHouse', type: 'string', description: 'معرف المسكن الذي أسرّته للحراس وحدهم ويكفي لتجنيدهم' },
+  { key: 'دقائق الجوع لنزول الرتبة', field: 'demotionMinutes', type: 'number', description: 'كم دقيقة بلا غذاء تُنزل رتبة جندي واحد حتى يصير الجميع حراسًا' },
   // إضافة يوم المدينة (addDayCycle): تحرك المشهد فقط ولا تغيّر الإنتاج / City day addition: moves the scene only, never production
   { key: 'ساعة فتح البوابة', field: 'gateOpenHour', type: 'number', description: 'ساعة فتح بوابة السور في يوم اللعبة من 0 إلى 24؛ 5.5 تعني الخامسة والنصف' },
   { key: 'ساعة إغلاق البوابة', field: 'gateCloseHour', type: 'number', description: 'ساعة بدء إغلاق بوابة السور؛ تنتظر العائدين نصف ساعة على الأكثر' },
@@ -184,6 +189,8 @@ const TABLES = [
       // إضافة توجيه البناء (addPlacementGuidance): residential أو administrative أو industrial أو agricultural أو فارغ
       // Placement guidance addition: residential, administrative, industrial, agricultural or empty
       { name: 'منطقة الاقتراح', field: 'zone', type: 'string' },
+      // إضافة الجيش (addArmy): كم جنديًا يبيت في المبنى / Army addition: how many soldiers sleep in the building
+      { name: 'أسرة الجنود', field: 'soldierBeds', type: 'number' },
     ],
   },
   {
@@ -212,6 +219,19 @@ const TABLES = [
       // إضافة الاقتصاد الحي (addLivingEconomy) / Living economy addition
       { name: 'المباني المطلوبة', field: 'requiredBuildings', type: 'list' },
       { name: 'تكلفة الترقية', field: 'upgradeCost', type: 'list' },
+    ],
+  },
+  // إضافة الجيش (addArmy): الأنواع بترتيب الرتبة، وأدناها الحارس / Army addition: types in rank order, the guard lowest
+  {
+    id: 'soldierTypes', name: 'أنواع الجنود',
+    columns: [
+      { name: 'المعرف', field: 'id', type: 'string' },
+      { name: 'الاسم', field: 'name', type: 'string' },
+      { name: 'الرتبة', field: 'rank', type: 'number' },
+      { name: 'تكلفة التجنيد', field: 'cost', type: 'list' },
+      { name: 'مدة التجنيد بالثواني', field: 'trainSeconds', type: 'number' },
+      { name: 'الغذاء في الدقيقة', field: 'foodPerMinute', type: 'number' },
+      DISABLED_COLUMN,
     ],
   },
   // إضافة الاقتصاد الحي (addLivingEconomy) / Living economy addition

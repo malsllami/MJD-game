@@ -251,6 +251,26 @@ function looks(manner: Manner, grown = manner === 'najdi'): LookSet {
     'house-herder': trade('herder', [rail(1.4, 0.95, 3.4, 5, true), rail(1.4, 0.5, 3.4, 5, true), ...[-1, 0.6, 2.2, 3.8].map((x) => pole(x, 3.4, 1.3)), rail(3.8, 0.95, 1.6, 3.6, false), pole(3.8, 0, 1.3), ...reeds(2.6, 2, 2)]),
 
     civic: [hall('civic', [...shelter(0.4, 3.1, 3.4, 1.8, 2.5)]), hall('civic-b', [palm(-3.1, 2.9, 4.6, 11), palm(1.7, 2.7, 4.7, 11)])],
+    // سكن الحراس: بيت صغير ببرج مراقبة ملاصق / The guards' house: a small home with a watch tower against it
+    'house-guard': [building(n('house-guard'), {
+      walls: [...plain(manner, { x: 1, z: -1.2, w: 4.6, h: 2.9, d: 4 }), ...door(manner, 1, 0.85, 0, 1.2, 2.1), ...squareTower(manner, -2.4, -1.4, 2.2, 5.4), ...windowFrame(manner, 2.5, 1.3, 0.85)],
+      panes: [windowPane(2.5, 1.3, 0.85), windowPane(-2.4, 3.2, -0.42)],
+      detail: [...banner(-3.6, 1.4, 4), ...weaponRack(-1.6, 2.4), jar(3, 2, 0.9), crate(2.2, 2.4, 0.7)],
+    })],
+    // سكن الجنود: مهجعان متقابلان حول فناء تدريب / The soldiers' house: two facing dormitories around a drill yard
+    'house-soldier': [building(n('house-soldier'), {
+      base: lowWall(manner, 0, -3.5, 7, true, 1.4),
+      walls: [...[-2.6, 2.6].flatMap((x, i): Shape[] => [...plain(manner, { x, z: -0.9, w: 2.5, h: 3, d: 5.2 }), ...door(manner, x, 1.75, 0, 1, 2), ...windowFrame(manner, x - (i ? 1.28 : -1.28), 1.4, -1, i ? -Math.PI / 2 : Math.PI / 2)])],
+      panes: [-1, 1].map((s) => windowPane(s * 1.32, 1.4, -1, -s * Math.PI / 2)),
+      detail: [...banner(0, 2.9, 4.4), ...weaponRack(0, -2.4), ...target(0, 0.4), jar(3.4, 2.6, 0.9), crate(-3.2, 2.6, 0.7)],
+    })],
+    // الثكنة: ساحة مسورة ببرجين وقاعة وسلاح وأهداف رماية / The barracks: a walled yard with two towers, a hall, arms and archery targets
+    barracks: [building(n('barracks'), {
+      base: [...lowWall(manner, -3.8, 0.9, 5, false, 1.7), ...lowWall(manner, 3.8, 0.9, 5, false, 1.7), ...lowWall(manner, -2.6, 3.5, 2.2, true, 1.7), ...lowWall(manner, 2.6, 3.5, 2.2, true, 1.7)],
+      walls: [...plain(manner, { x: 0, z: -2.1, w: 5.4, h: 3.8, d: 3 }), ...door(manner, 0, -0.55, 0, 1.6, 2.4), ...squareTower(manner, -3.1, -2.4, 1.9, 5.8), ...squareTower(manner, 3.1, -2.4, 1.9, 5.8), ...[-1.8, 1.8].flatMap((x) => windowFrame(manner, x, 1.6, -0.55))],
+      panes: [-1.8, 1.8].map((x) => windowPane(x, 1.6, -0.55)),
+      detail: [...banner(-1.3, 3.6, 4.6), ...banner(1.3, 3.6, 4.6), ...weaponRack(-2.6, 0.6), ...target(2.4, 0.4), ...target(2.4, 2), crate(-2.8, 2.4, 0.8)],
+    })],
     development: [hall('development', [...awning(0.2, 3.1, 3.6, 1.8, 2.5, GOLD), crate(-0.6, 3.1, 0.7), crate(0.7, 3.2, 0.6)])],
     tower: [
       building(n('tower'), { ...house(manner, { w: 6.4, d: 5.8, h: 4.2, z: -0.6, up: { w: 5, d: 4.6, h: 3.6, z: -0.2 } }), detail: [...room(manner, { x: -0.8, y: 6.9, z: -0.9, w: 2.8, h: 2.4, d: 2.8 }), jar(2.6, 3), palm(-3, 2.9, 4.4, 11)] }),
@@ -377,6 +397,24 @@ function looks(manner: Manner, grown = manner === 'najdi'): LookSet {
     garden: [building(n('garden'), { base: gardenBeds(manner), detail: [palm(-2.6, -2.6, 5, 12), palm(2.6, -2.4, 4.4, 12), palm(-2.5, 2.6, 4.2, 11), ...shelter(2.2, 2.3, 2.6, 2.2, 2.3), { kind: 'block', x: 2.2, y: 0, z: 2.2, w: 1.8, h: 0.42, d: 0.5, color: WOOD, surface: 'wood' }] })],
     park: [building(n('park'), { base: gardenBeds(manner), detail: [...pondRing(1.5), palm(-2.6, -2.6, 5.2, 12), palm(2.5, -2.6, 4.8, 12), palm(-2.6, 2.6, 4.5, 12), palm(2.4, 2.4, 5, 12)], water: { x: 0, z: 0, size: 2.7 } })],
   };
+}
+
+/** حامل رماح ودروع / A rack of spears and shields */
+function weaponRack(x: number, z: number): Shape[] {
+  return [
+    pole(x - 0.8, z, 1.3), pole(x + 0.8, z, 1.3), rail(x, 1.1, z, 1.7, true),
+    ...[-0.55, -0.2, 0.2, 0.55].map((o) => pole(x + o, z + 0.12, 2)),
+    ...[-0.4, 0.4].map((o): Shape => ({ kind: 'plate', outline: 'arch', x: x + o, y: 0.25, z: z + 0.25, w: 0.5, h: 0.65, d: 0.1, color: RED })),
+  ];
+}
+
+/** هدف رماية من القش على حامل / A straw archery target on a stand */
+function target(x: number, z: number): Shape[] {
+  return [
+    pole(x - 0.35, z, 1.5), pole(x + 0.35, z, 1.5),
+    { kind: 'block', x, y: 0.55, z: z + 0.1, w: 1, h: 1, d: 0.22, color: THATCH, surface: 'thatch' },
+    { kind: 'block', x, y: 0.88, z: z + 0.2, w: 0.34, h: 0.34, d: 0.08, color: RED },
+  ];
 }
 
 /** مثلثات بيضاء حول صومعة مستديرة / White triangles around a round silo */

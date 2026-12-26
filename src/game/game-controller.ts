@@ -274,6 +274,11 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
         if (result.ok) refresh(true);
         return result;
       },
+      recruit: (type) => {
+        const result = session.recruit(type, Date.now());
+        if (result.ok) refresh(true);
+        return result;
+      },
       release: (profession) => {
         session.releaseTrained(profession, Date.now());
         refresh(true);

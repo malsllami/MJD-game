@@ -6,13 +6,14 @@
 // (tasks), the market (buying and selling), stores (amounts and capacity), plus a "building" tab to move and demolish
 
 import { isCentralStore, type Tiers } from '../core/central-store';
-import { buildingStatus, capacityAt, isRoad, isUnderConstruction, netRates, stageById, staffingAt, unlockGaps, type Check, richnessOf, movePercent, isFertile, stockTiers, hasSchool, tradesNow } from '../core/economy';
+import { buildingStatus, capacityAt, isRoad, isUnderConstruction, netRates, stageById, staffingAt, unlockGaps, type Check, richnessOf, movePercent, isFertile, stockTiers, hasBarracks, hasSchool, soldierBedsNow, tradesNow } from '../core/economy';
 import { checkTrade, CURRENCY, hasMarket, type Side } from '../core/market';
 import { factorsOf, governmentLevel, housingAt, isUpgradable, isUpgrading, levelOf, levelRow } from '../core/levels';
 import { expansionQuota } from '../core/frontier';
 import { canalNetwork, irrigationFactor, isIrrigated } from '../core/irrigation';
 import { buildingUpgradeCost, checkBuildingUpgrade, upgradeRequirements } from '../core/progression';
 import type { BuildingDef, PlacedBuilding } from '../core/types';
+import { armyFood, armySize, checkRecruit } from '../core/army';
 import { checkTraining, isPublicHome, trainingSeconds } from '../core/training';
 import { formatDuration, formatNumber, parseNumber } from '../utils/format';
 import { esc } from '../utils/html';
@@ -35,6 +36,8 @@ export interface PanelActions {
   /** تدريب عامل على مهنة، أو إعادة مدرب إلى العمال / Train a labourer in a trade, or return a trained one to the labourers */
   train(profession: string): Check;
   release(profession: string): void;
+  /** تجنيد عامل جنديًا من نوع / Recruit a labourer as a soldier of a type */
+  recruit(type: string): Check;
   /** خطة نموذج تخطيط للعرض، ثم معاينته على الأرض / A layout model's plan for showing, then its preview on the ground */
   plan(layout: LayoutId): CityPlan;
   previewLayout(layout: LayoutId): void;
@@ -52,7 +55,7 @@ export interface PanelActions {
   demolish(uid: string): void;
 }
 
-type Kind = 'government' | 'housing' | 'work' | 'development' | 'market' | 'storage';
+type Kind = 'government' | 'army' | 'housing' | 'work' | 'development' | 'market' | 'storage';
 interface Tab {
   id: string;
   name: string;
@@ -127,6 +130,7 @@ export class BuildingPanel {
     if (def.id === world.developmentBuilding) return 'development';
     if (Object.keys(def.storage).length) return 'storage';
     if (def.housing > 0) return 'housing';
+    if (def.soldierBeds > 0) return 'army';
     return 'work';
   }
 
@@ -195,8 +199,10 @@ export class BuildingPanel {
         return [
           { id: 'nation', name: 'الدولة', body: () => this.centreCard() + this.nationTab() },
           { id: 'upgrade', name: 'الترقية', body: () => this.upgradeTab(), lead: () => this.upgradeLead() },
-          { id: 'army', name: 'الجيش', body: () => `<div class="empty">${icon('army')}<p>لم يُنشأ جيش بعد؛ يُفتح الجيش مع ثكنة المدينة.</p></div>` },
+          { id: 'army', name: 'الجيش', body: () => this.armyTab() },
         ];
+      case 'army':
+        return [{ id: 'army', name: 'الجنود', body: () => this.armyTab() }, building];
       case 'housing':
         return [
           { id: 'residents', name: 'السكان', body: () => this.residentsTab(def!, placed!) },
@@ -343,6 +349,33 @@ export class BuildingPanel {
     return `<p class="panel-note">العمال: ${formatNumber(free)}، تحتاج مبانيهم ${formatNumber(needs[publicTrade] ?? 0)}. تدريب الواحد ${formatNumber(trainingGold)} ذهب ومدته ${formatDuration(trainingSeconds(defs, school))}${school ? ' بفضل المدرسة' : ''}.</p>${table(['المهنة', 'لديك / تحتاج', 'تدريب'], rows)}`;
   }
 
+  /** الجيش: العدد والأسرّة والغذاء، ثم كل نوع بعدده وتجهيزه وزر تجنيده / The army: size, beds and food, then each type with its number, equipment and recruit button */
+  private armyTab(): string {
+    const { defs, state, now } = this.context();
+    if (!defs.soldierTypes.length) return `<div class="empty">${icon('army')}<p>لم يُنشأ جيش بعد.</p></div>`;
+    const beds = soldierBedsNow(state, defs, now);
+    const situation = { labourers: tradesNow(state, defs, now)[defs.world.publicTrade] ?? 0, beds, barracks: hasBarracks(state, defs, now) };
+    const name = (id: string) => defs.resources.find((r) => r.id === id)?.name ?? id;
+    const reasons = new Set<string>();
+    const rows = defs.soldierTypes.map((t) => {
+      const busy = (state.recruits ?? []).filter((r) => r.type === t.id && r.completesAt > now);
+      const check = checkRecruit(defs, state, t.id, situation);
+      if (!check.ok) reasons.add(check.reason);
+      return [
+        `${esc(t.name)}<br><small>${esc(Object.entries(t.cost).map(([id, n]) => `${formatNumber(n)} ${name(id)}`).join('، '))}</small>`,
+        `${formatNumber(state.army?.[t.id] ?? 0)}${busy.length ? `<br><small>يُجنَّد ${formatNumber(busy.length)} · ${formatDuration(Math.ceil((Math.min(...busy.map((r) => r.completesAt)) - now) / 1000))}</small>` : ''}`,
+        `<button type="button" class="step" data-recruit="${esc(t.id)}" aria-label="تجنيد ${esc(t.name)}" ${check.ok ? '' : 'disabled'}>+</button>`,
+      ];
+    });
+    const hungry = (state.hungryMinutes ?? 0) > 0 ? `<p class="panel-note warn">نفد غذاء الجنود، فتنزل رتبة جندي كل ${formatNumber(defs.world.demotionMinutes)} دقائق حتى يتوفر.</p>` : '';
+    const blocked = reasons.size ? `<p class="panel-note warn">${esc([...reasons].join('. '))}.</p>` : '';
+    return `<dl class="stats">
+        <div><dt>الجنود / الأسرّة</dt><dd>${formatNumber(armySize(state))} / ${formatNumber(beds.any + beds.guards)}</dd></div>
+        <div><dt>غذاؤهم في الدقيقة</dt><dd>${formatNumber(Math.round(armyFood(state, defs) * 10) / 10)}</dd></div>
+      </dl>${hungry}${blocked}${table(['النوع', 'العدد', 'تجنيد'], rows)}
+      <p class="panel-note">التجهيز يُدفع مرة واحدة بلا راتب. المجند عامل من المساكن العامة يترك المهن نهائيًا. العمال المتفرغون: ${formatNumber(situation.labourers)}.</p>`;
+  }
+
   private workTab(def: BuildingDef, placed: PlacedBuilding): string {
     const { defs, state, now } = this.context();
     const crew = staffingAt(state, defs, now).get(placed.uid);
@@ -475,6 +508,12 @@ export class BuildingPanel {
     const train = t.closest<HTMLButtonElement>('[data-train]')?.dataset.train;
     if (train) {
       const result = this.actions.train(train);
+      this.message = result.ok ? '' : result.reason;
+      return this.render(true);
+    }
+    const recruitType = t.closest<HTMLButtonElement>('[data-recruit]')?.dataset.recruit;
+    if (recruitType) {
+      const result = this.actions.recruit(recruitType);
       this.message = result.ok ? '' : result.reason;
       return this.render(true);
     }

@@ -103,6 +103,13 @@ export interface WorldSettings {
   /** المدرسة، ومدة التدريب معها نسبة مئوية من المدة المعتادة / The school, and training time with it as a percent of the usual */
   schoolBuilding: string;
   schoolTrainingPercent: number;
+  /** مستوى الحكم الذي يفتح مباني بعينها بدل شرط المرحلة، بصيغة "معرف:مستوى" / Government levels that open given buildings in place of the stage condition, as "id:level" */
+  buildingUnlocks: Record<string, number>;
+  /** مبنى الثكنة، وسكن الحراس الذي أسرّته لهم وحدهم / The barracks, and the guards' house whose beds are theirs alone */
+  barracksBuilding: string;
+  guardsHouse: string;
+  /** كم دقيقة بلا غذاء تُنزل رتبة جندي واحد / Minutes without food that cost one soldier a rank */
+  demotionMinutes: number;
   /** ساعات البوابة والسوق في يوم اللعبة (0 إلى 24)، للمشهد فقط / Gate and market hours in the game day (0 to 24), for the scene only */
   gateOpenHour: number;
   gateCloseHour: number;
@@ -306,6 +313,8 @@ export interface BuildingDef {
   storage: Record<string, number>;
   /** المنطقة المقترحة لبنائه، أو null بلا اقتراح / Where it is suggested to go, or null for no suggestion */
   zone: PlacementZone | null;
+  /** كم جنديًا يبيت فيه / How many soldiers sleep in it */
+  soldierBeds: number;
 }
 
 /** وزارة في لوحة الحكم / Government ministry */
@@ -326,6 +335,16 @@ export interface ContextCommand {
 export interface ContextMenuDef {
   entityType: EntityType;
   commands: ContextCommand[];
+}
+
+/** نوع جندي؛ الأنواع مرتبة بالرتبة وأدناها الحارس / A soldier type; types are in rank order, the guard being the lowest */
+export interface SoldierType {
+  id: string;
+  name: string;
+  /** تُدفع مرة واحدة عند التجنيد / Paid once, on recruiting */
+  cost: Record<string, number>;
+  trainSeconds: number;
+  foodPerMinute: number;
 }
 
 /** كل تعريفات اللعبة دفعة واحدة / Full game definitions bundle */
@@ -351,6 +370,8 @@ export interface GameDefinitions {
   startBuildings: string[];
   /** ما قد تكشفه قطع الغابة / What clearing the forest may reveal */
   frontierResources: FrontierResource[];
+  /** أنواع الجنود من أدنى رتبة إلى أعلاها؛ فارغة = لا جيش / Soldier types from the lowest rank up; empty = no army */
+  soldierTypes: SoldierType[];
 }
 
 /** مربع منطقي في شبكة العالم / Logical tile of the world grid */
@@ -453,6 +474,10 @@ export interface GameState {
   /** كم ساكنًا من المساكن العامة تدرّب على كل مهنة، ومن يتدرب الآن (يغيبان بلا تدريب) / How many public-home residents trained in each trade, and who is training now (absent without training) */
   trained?: Record<string, number>;
   training?: { profession: string; completesAt: number }[];
+  /** الجنود لكل نوع، ومن يُجنَّد الآن، ودقائق الجوع المتصلة منذ آخر نزول رتبة (تغيب بلا جيش) / Soldiers per type, who is being recruited, and the minutes of hunger since the last loss of rank (absent without an army) */
+  army?: Record<string, number>;
+  recruits?: { type: string; completesAt: number }[];
+  hungryMinutes?: number;
   /** موضع محجوز لمركز المدينة الجديد حتى يُنقل إليه (يغيب إن لم يُحجز) / A site reserved for the city's new centre until it moves there (absent when none is) */
   centreSite?: { x: number; z: number };
   /** موضع القصر عند التأسيس، يُحفظ حين يُنقل لأول مرة؛ منه تُقاس شبكة قطع الغابة (يغيب ما دام في مكانه) / The palace's founding place, kept the first time it moves; the forest parcel grid is measured from it (absent while it has not moved) */

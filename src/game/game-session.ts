@@ -3,7 +3,7 @@
 
 import {
   advance, annexTile, checkAnnex, checkMove, checkPlacement, createInitialState, demolishBuilding, demolishRoads, moveBuilding,
-  checkTorch, moveTorch, placeBuilding, placeRoadPath, placeTorch, placeWallPath, removeTorch, resumeAfterAbsence, surveyTile, hasSchool, tradesNow,
+  checkTorch, moveTorch, placeBuilding, placeRoadPath, placeTorch, placeWallPath, removeTorch, resumeAfterAbsence, surveyTile, hasBarracks, hasSchool, soldierBedsNow, tradesNow,
   type Check, type Resume, type RoadPathResult,
 } from '../core/economy';
 import { planCity, type CityPlan, type LayoutId } from '../core/city-planner';
@@ -12,6 +12,7 @@ import { checkTrade, trade, type Side } from '../core/market';
 import { openOutskirts } from '../core/outskirts';
 import { checkBuildingUpgrade, checkUpgrade, upgradeBuilding, upgradeGovernment } from '../core/progression';
 import type { BuildingDef, Deposit, GameDefinitions, GameState, Tile, World } from '../core/types';
+import { checkRecruit, recruit } from '../core/army';
 import { checkTraining, releaseTrained, startTraining } from '../core/training';
 import { waterTheHomes } from '../core/village-water';
 import { moveLine, moveWallToBorder, type LinePlan } from '../core/line-move';
@@ -305,6 +306,19 @@ export class GameSession {
     const check = checkTraining(this.defs, this.current, tradesNow(this.current, this.defs, now), profession);
     if (check.ok) {
       this.current = startTraining(this.current, this.defs, profession, hasSchool(this.current, this.defs, now), now);
+      this.persist();
+    }
+    return check;
+  }
+
+  /** تجنيد عامل جنديًا من نوع / Recruit a labourer as a soldier of a type */
+  recruit(type: string, now: number): Check {
+    this.tick(now);
+    const s = this.current;
+    const { defs } = this;
+    const check = checkRecruit(defs, s, type, { labourers: tradesNow(s, defs, now)[defs.world.publicTrade] ?? 0, beds: soldierBedsNow(s, defs, now), barracks: hasBarracks(s, defs, now) });
+    if (check.ok) {
+      this.current = recruit(s, defs, type, now);
       this.persist();
     }
     return check;

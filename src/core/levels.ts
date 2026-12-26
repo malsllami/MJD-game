@@ -31,7 +31,7 @@ export const workersAt = (def: BuildingDef, factor: number): number => Math.ceil
 
 /** هل في ترقية المبنى فائدة؟ (إنتاج أو سكان أو عمال أو تخزين) / Does upgrading the building do anything? */
 export function isUpgradable(def: BuildingDef): boolean {
-  return Object.keys(def.production).length > 0 || def.housing > 0 || def.workers > 0 || Object.keys(def.storage).length > 0;
+  return Object.keys(def.production).length > 0 || def.housing > 0 || def.workers > 0 || def.soldierBeds > 0 || Object.keys(def.storage).length > 0;
 }
 
 /** رقم مستوى الحكم؛ الحفظ الأقدم يُستنتج من مرحلته / The government level number; an older save derives it from its stage */
