@@ -5,12 +5,28 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
     <meta name="theme-color" content="#0e1a1e" />
     <title>بناء الدولة</title>
+    <!-- غطاء البداية: يظهر قبل أي تحميل حتى لا تُرى سماء فارغة، ويرفعه src/ui/start-cover.ts / Start cover: shows before anything loads so no empty sky is seen; lifted by src/ui/start-cover.ts -->
+    <style>
+      #cover { position: fixed; inset: 0; z-index: 900; display: grid; place-content: center; justify-items: center; gap: 14px; background: #0e1a1e; color: #e8cf96; font: 700 30px 'IBM Plex Sans Arabic', Tahoma, sans-serif; transition: opacity 0.7s ease; }
+      #cover.lifted { opacity: 0; pointer-events: none; }
+      #cover svg { width: 96px; height: 96px; }
+      #cover small { font-size: 14px; font-weight: 400; color: #a9b8b3; }
+      #cover i { width: 132px; height: 3px; border-radius: 2px; overflow: hidden; background: rgba(232, 207, 150, 0.18); }
+      #cover i::after { content: ''; display: block; width: 40%; height: 100%; border-radius: 2px; background: #c9a961; animation: cover-run 1.4s ease-in-out infinite alternate; }
+      @keyframes cover-run { from { transform: translateX(0); } to { transform: translateX(-150%); } }
+    </style>
   </head>
   <body>
     <!-- لوحة رسم العالم ثلاثي الأبعاد / 3D world canvas -->
     <canvas id="world" aria-label="عالم الدولة"></canvas>
     <!-- طبقة واجهة القيادة فوق العالم / command HUD layer -->
     <div id="hud"></div>
+    <div id="cover" role="status">
+      <svg viewBox="0 0 96 96" fill="#c9a961" aria-hidden="true"><path d="M8 84V50h4v-5h6v5h4v-5h6v5h4V32h4v-5h5v5h4v-5h6v5h4v-5h5v5h4v18h4v-5h6v5h4v-5h6v5h4v34H56V70a8 8 0 0 0-16 0v14z" /></svg>
+      مَجْد
+      <i></i>
+      <small>تُجهَّز المدينة</small>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

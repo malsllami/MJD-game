@@ -17,6 +17,11 @@ export interface FitOptions {
 }
 
 export class ModelLibrary {
+  private awaited = 0;
+  /** هل ما زالت نماذج مطلوبة لم تصل؟ / Are requested models still on their way? */
+  get busy(): boolean {
+    return this.awaited > 0;
+  }
   private readonly containers = new Map<string, Promise<AssetContainer>>();
   /** أبعاد النموذج الأصلية / Native model bounds */
   private readonly bounds = new Map<string, { min: Vector3; max: Vector3 }>();
@@ -61,7 +66,8 @@ export class ModelLibrary {
    * A copy of the model: bottom on the ground, centred on the origin, largest horizontal extent = footprint
    */
   async spawn(path: string, fit: FitOptions): Promise<{ root: TransformNode; meshes: AbstractMesh[] }> {
-    const container = await this.load(path);
+    this.awaited++;
+    const container = await this.load(path).finally(() => this.awaited--);
     const b = this.bounds.get(path)!;
     // نسخ تشارك الشكل الهندسي لكن يمكن تغيير مادتها (للسقالة والمعاينة) / Clones share geometry but can swap materials (scaffold, preview)
     const entries = container.instantiateModelsToScene(undefined, false, { doNotInstantiate: true });

@@ -65,6 +65,10 @@ export class Nature {
   private hidden = new Set<string>();
   private hiddenSignature = '';
   private built = false;
+  /** هل زُرعت الأرض؟ / Has the land been planted? */
+  get ready(): boolean {
+    return this.built;
+  }
   private readonly grid: CellGrid;
 
   constructor(

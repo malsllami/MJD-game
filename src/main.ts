@@ -48,6 +48,7 @@ async function bootstrap(): Promise<void> {
 
 bootstrap().catch((err: unknown) => {
   console.error(err);
+  document.querySelector('#cover')?.remove();
   const fatal = document.createElement('p');
   fatal.className = 'fatal';
   fatal.textContent = `تعذّر تشغيل اللعبة: ${err instanceof Error ? err.message : String(err)}`;
