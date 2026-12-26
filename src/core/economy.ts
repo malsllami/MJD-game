@@ -375,8 +375,9 @@ const TURN_COST = 0.6;
  * يمر بحواف يُسمح فيها بالطريق فقط، ويعيد الحواف الجديدة، أو [] إن كان المربع يطل على طريق، أو null إن تعذر الوصول
  * An automatic road on grid edges from the road network (or the government corners) ending on one of the tile's sides: the shortest with
  * the fewest turns; it uses only edges where the road is allowed, returning the new edges, [] when the tile already faces a road, or null if unreachable
+ * avoid حواف لا يمر بها / avoid are edges it never takes
  */
-export function autoRoadPath(defs: GameDefinitions, world: World, state: GameState, road: BuildingDef, tile: { x: number; z: number }, now: number): string[] | null {
+export function autoRoadPath(defs: GameDefinitions, world: World, state: GameState, road: BuildingDef, tile: { x: number; z: number }, now: number, avoid: ReadonlySet<string> = new Set()): string[] | null {
   const network = connectedRoads(state, now, true);
   if (hasRoadAccess(state, tile.x, tile.z, network)) return [];
   const sides = new Set(tileEdges(tile.x, tile.z));
@@ -387,7 +388,7 @@ export function autoRoadPath(defs: GameDefinitions, world: World, state: GameSta
   // الطريق التلقائي يبقى داخل الدولة فيترك حواف الحدود للسور (الرسم اليدوي حر) / The automatic road stays inside the nation, leaving border edges to the wall (manual drawing is free)
   const owned = new Set(state.territory);
   const inside = (edge: string) => edgeTiles(edge).every(([x, z]) => owned.has(tileKey(x, z)));
-  const allowed = (edge: string) => !!roadAt(state, edge) || (inside(edge) && checkRoadEdge(defs, world, free, road, edge).ok);
+  const allowed = (edge: string) => !avoid.has(edge) && (!!roadAt(state, edge) || (inside(edge) && checkRoadEdge(defs, world, free, road, edge).ok));
   // الطريق التلقائي يعبر السور من بوابته لا من جسمه / The automatic road crosses a wall through its gate, not its body
   const blocked = new Set(state.walls.filter((w) => defs.buildings.find((b) => b.id === w.buildingId)?.model === 'wall').flatMap((w) => edgeCorners(w.edge).map(([x, z]) => tileKey(x, z))));
   // بحث بأقل كلفة على (الزاوية، الاتجاه): خطوة = 1، وانعطاف = TURN_COST / A least-cost search over (corner, direction): a step is 1, a turn TURN_COST

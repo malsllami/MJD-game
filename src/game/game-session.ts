@@ -14,6 +14,7 @@ import { checkBuildingUpgrade, checkUpgrade, upgradeBuilding, upgradeGovernment 
 import type { BuildingDef, Deposit, GameDefinitions, GameState, Tile, World } from '../core/types';
 import { waterTheHomes } from '../core/village-water';
 import { moveLine, moveWallToBorder, type LinePlan } from '../core/line-move';
+import { guardRoads } from '../core/road-guard';
 import { layWallRoad } from '../core/wall-road';
 import { isRampart, spaceOldWall } from '../core/wall-spacing';
 import type { SaveService } from '../services/save-service';
@@ -78,12 +79,19 @@ export class GameSession {
   }
 
   /** هدم الطرق والأسوار على حواف / Remove the roads and walls on edges */
-  demolishRoads(edges: string[], now: number): number {
+  demolishRoads(edges: string[], now: number): { removed: number; needed: number } {
     this.tick(now);
-    const { state, removed } = demolishRoads(this.current, this.defs, edges);
+    const { free, needed } = guardRoads(this.current, this.defs, edges, now);
+    const { state, removed } = demolishRoads(this.current, this.defs, free);
     this.current = state;
     if (removed) this.persist();
-    return removed;
+    return { removed, needed: needed.length };
+  }
+
+  /** ما يصل مبنى أو بوابة من هذه الحواف فلا يُهدم / Which of these edges join a building or gate, so they are not demolished */
+  neededRoads(edges: string[], now: number): string[] {
+    this.tick(now);
+    return guardRoads(this.current, this.defs, edges, now).needed;
   }
 
   /** مسح الموارد حول مربع؛ يعيد المكامن الجديدة أو سبب الرفض / Survey around a tile; returns new deposits or the refusal */

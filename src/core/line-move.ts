@@ -7,6 +7,7 @@ import {
 import { canalNetwork, isCanal } from './irrigation';
 import { enclosedTiles } from './outskirts';
 import { borderEdges, isRampart, wallReach } from './wall-spacing';
+import { layDetours } from './road-guard';
 import { isWallRoad, layWallRoad, reachedBuildings } from './wall-road';
 import type { BuildingDef, GameDefinitions, GameState, PlacedRoad, World } from './types';
 
@@ -24,7 +25,9 @@ export interface LinePlan {
   added: number;
   removed: number;
   cost: Record<string, number>;
-  /** ما يستحق تأكيدًا ثانيًا: ثغرة في السور، أو مبانٍ تفقد طريقها، أو ماء ينقطع / What deserves a second confirmation: a gap in the wall, buildings losing their road, water cut off */
+  /** قطع الطريق البديل الذي يحل محل ما انقطع / The pieces of the alternative road replacing what was cut */
+  detour: string[];
+  /** ما يستحق تأكيدًا ثانيًا: ثغرة في السور، أو ماء ينقطع / What deserves a second confirmation: a gap in the wall, water cut off */
   warnings: string[];
 }
 
@@ -71,11 +74,6 @@ function settle(
     }
     state = isRoad(def) ? { ...state, roads: [...state.roads, p] } : { ...state, walls: [...state.walls, p] };
   }
-  const shortage = missingResources(defs, before, cost);
-  if (!reason && shortage) reason = `الموارد غير كافية؛ ينقص ${shortage}`;
-  const resources = pay(before.resources, shortage ? {} : cost);
-  for (const p of dropped) for (const [id, n] of Object.entries(costShare(defOf(p).cost, defs.world.demolishRefundPercent))) resources[id] = (resources[id] ?? 0) + n;
-  state = { ...state, resources };
   const had = reachedBuildings(before, now);
   const cutOff = () => {
     const reached = reachedBuildings(state, now);
@@ -86,23 +84,33 @@ function settle(
     // ما تعتمد عليه مبانٍ من الطريق القديم يبقى شارعًا داخليًا / What buildings rely on of the old road stays as an inner street
     if (freeRoads.length && cutOff()) state = { ...state, roads: [...state.roads, ...freeRoads.filter((r) => !wallAt(state, r.edge) && !state.roads.some((q) => q.edge === r.edge))] };
   }
+  // ما انقطع يُنشأ له بديل تلقائيًا، وبلا بديل يُمنع النقل / Whatever is cut gets an alternative by itself, and with none the move is refused
+  const vacated = new Set(before.roads.filter((r) => !base.roads.some((q) => q.edge === r.edge)).map((r) => r.edge));
+  const detour = blocked.length ? null : layDetours(before, state, defs, world, now, vacated);
+  if (detour) {
+    state = detour.state;
+    for (const [id, n] of Object.entries(detour.cost)) cost[id] = (cost[id] ?? 0) + n;
+  } else if (!blocked.length) reason = 'يقطع الطريق عن مبانٍ ولا مسار بديل لها';
+  const shortage = missingResources(defs, before, cost);
+  if (!reason && shortage) reason = `الموارد غير كافية؛ ينقص ${shortage}`;
+  const resources = pay(before.resources, shortage ? {} : cost);
+  for (const p of dropped) for (const [id, n] of Object.entries(costShare(defOf(p).cost, defs.world.demolishRefundPercent))) resources[id] = (resources[id] ?? 0) + n;
+  state = { ...state, resources };
 
   const warnings: string[] = [];
   if (walls && enclosedTiles(before, defs).size && !enclosedTiles(state, defs).size) warnings.push('يترك فتحة في السور فلا تبقى القرية مغلقة');
-  const lost = cutOff();
-  if (lost) warnings.push(lost === 1 ? 'يفقد مبنى طريقه' : `تفقد مبانٍ طريقها (${lost})`);
   if ([...placed, ...fresh].some((p) => isCanal(defOf(p)))) {
     const wet = (s: GameState) => canalNetwork(s, defs, now, true).edges.size;
     if (wet(state) < wet(before)) warnings.push('لا يصل الماء إلى جزء من القنوات');
   }
   return {
-    state, ok: !blocked.length && !shortage, reason, edges: [...placed, ...fresh].map((p) => p.edge), blocked,
+    state, ok: !!detour && !shortage, reason, edges: [...placed, ...fresh].map((p) => p.edge), blocked, detour: detour?.edges ?? [],
     moved: placed.length, added: fresh.length, removed: dropped.length, cost, warnings,
   };
 }
 
-/** يعيد بدء مدة البناء للقطعة في موضعها الجديد بمعرفها ونوعها / Restarts the piece's build time in its new place, keeping its id and kind */
-const rebuilt = (p: PlacedRoad, edge: string, def: BuildingDef, now: number): PlacedRoad => ({ ...p, edge, startedAt: now, completesAt: now + def.buildSeconds * 1000 });
+/** يعيد بدء مدة البناء للقطعة في موضعها الجديد بمعرفها ونوعها؛ والطريق يكتمل فورًا فلا ينقطع / Restarts the piece's build time in its new place, keeping its id and kind; a road finishes at once, so it is never cut */
+const rebuilt = (p: PlacedRoad, edge: string, def: BuildingDef, now: number): PlacedRoad => ({ ...p, edge, startedAt: now, completesAt: isRoad(def) ? now : now + def.buildSeconds * 1000 });
 
 /**
  * ينقل قطعًا من نوع واحد بمقدار مربعات. السور يتحرك عموديًا على خطه ويبقى موصولًا: ما يُقرَّب إليه يُزال، وما يُبعد عنه يُوصل بقطع جديدة
@@ -116,7 +124,7 @@ export function moveLine(state: GameState, defs: GameDefinitions, world: World, 
   const wall = pieces.length > 0 && pieces.every((p) => isRampart(byId.get(p.buildingId)));
   const flat = pieces[0]?.edge[0] === 'h';
   const [dx, dz] = wall ? (flat ? [0, by.z] : [by.x, 0]) : [by.x, by.z];
-  const still: LinePlan = { state, ok: false, reason: 'اسحب إلى موضع جديد', edges: pieces.map((p) => p.edge), blocked: [], moved: 0, added: 0, removed: 0, cost: {}, warnings: [] };
+  const still: LinePlan = { state, ok: false, reason: 'اسحب إلى موضع جديد', edges: pieces.map((p) => p.edge), blocked: [], detour: [], moved: 0, added: 0, removed: 0, cost: {}, warnings: [] };
   if (!pieces.length || (!dx && !dz)) return still;
 
   const without = (gone: Set<string>): GameState => (onRoads ? { ...state, roads: state.roads.filter((r) => !gone.has(r.edge)) } : { ...state, walls: state.walls.filter((w) => !gone.has(w.edge)) });
@@ -188,7 +196,7 @@ export function moveWallToBorder(state: GameState, defs: GameDefinitions, world:
   const standing = new Set(ramparts.filter((w) => wanted.has(w.edge)).map((w) => w.edge));
   const free = rich({ ...state, walls: state.walls.filter((w) => !old.includes(w)) }, defs);
   const missing = new Set(target.filter((e) => !standing.has(e)));
-  const none: LinePlan = { state, ok: false, reason: 'السور على حدود القرية الحالية', edges: [], blocked: [], moved: 0, added: 0, removed: 0, cost: {}, warnings: [] };
+  const none: LinePlan = { state, ok: false, reason: 'السور على حدود القرية الحالية', edges: [], blocked: [], detour: [], moved: 0, added: 0, removed: 0, cost: {}, warnings: [] };
   if (!missing.size && !old.length) return none;
   // ما لا تسمح به الأرض (ماء أو طريق يعبر) يبقى مفتوحًا ويُنبَّه إليه / What the land refuses (water, a road along it) stays open and is pointed out
   const refused = [...missing].filter((e) => !checkWallEdge(defs, world, free, wallDef, e, now).ok);

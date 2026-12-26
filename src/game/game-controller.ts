@@ -80,6 +80,8 @@ const DECOR_MODELS = new Set(['garden', 'park', 'pond']);
 const WALL_PICK_TILES = 0.14;
 /** عرض لمسة الإصبع بالبكسل، وأوسع مدى لاختيار القطع حتى يبقى وسط المربع له، وأضيقه بجوار المباني / A fingertip in pixels, the widest reach for picking pieces so a tile's middle stays its own, and the tightest beside buildings */
 const FINGER_PX = 24;
+/** سبب بقاء الطريق المتصل / Why a joined road stays */
+const KEEP_ROAD = 'يصل مباني بالمدينة فلا يُهدم؛ انقله أو ارسم بديلًا أولًا';
 const LINE_PICK_MAX = 0.3;
 const LINE_PICK_BESIDE_HOMES = 0.12;
 /** المستوى الذي تكتسب عنده بيوت الطين طوابق علوية / The level at which mud houses gain upper storeys */
@@ -486,6 +488,7 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     const show = () => roadPreview.showEdges(edges(), road ? new Color3(1, 0.85, 0.35) : new Color3(1, 0.35, 0.3));
     const reset = () => {
       corners = [];
+      movePreview.clear();
       roadPreview.clear();
       confirm.hide();
     };
@@ -516,12 +519,17 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
         if (!corners.length) return;
         const hint = 'اسحب من طرف المسار لتعديله، أو ارسم مسارًا جديدًا';
         if (!road) {
-          return confirm.show(null, 'هدم', list.length ? `${formatNumber(list.length)} قطعة طريق أو سور` : 'لا طرق ولا أسوار في هذا المسار', list.length > 0, () => {
-            const removed = session.demolishRoads(list, Date.now());
+          // الطريق المتصل بمبنى يبقى ويظهر بالأخضر، وما سواه يُهدم / A road joined to a building stays and shows in green; the rest is demolished
+          const needed = session.neededRoads(list, Date.now());
+          movePreview.showEdges(needed);
+          const count = list.length - needed.length;
+          const text = !list.length ? 'لا طرق ولا أسوار في هذا المسار' : count ? `${formatNumber(count)} قطعة طريق أو سور` : KEEP_ROAD;
+          return confirm.show(null, 'هدم', text, count > 0, () => {
+            const { removed } = session.demolishRoads(list, Date.now());
             toast.show(`أُزيلت ${formatNumber(removed)} قطعة واسترددت ${formatNumber(defs.world.demolishRefundPercent)}٪ من تكلفتها`);
             reset();
             refresh(true);
-          }, reset, hint);
+          }, reset, hint, count && needed.length ? `تبقى ${formatNumber(needed.length)} قطعة لأنها تصل مباني بالمدينة` : '');
         }
         const dry = wall
           ? placeWallPath(session.state, defs, world, road, list, Date.now(), () => 'preview')
@@ -624,16 +632,20 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     const rampart = isRampart(def);
     const other = rampart ? defs.buildings.find((b) => b.model === (def.model === 'gate' ? 'wall' : 'gate')) : undefined;
     const many = line.length > 1;
+    // الطريق الذي يصل مبنى أو بوابة لا يُعرض هدمه، ويُنقل مع بديل / A road joining a building or gate is never offered for demolition; it moves with an alternative
+    const needed = new Set(session.neededRoads(line, Date.now()));
+    const stays = needed.has(edge) || session.neededRoads([edge], Date.now()).length > 0;
+    const removable = line.length - needed.size;
     const commands: ContextCommand[] = [
       ...(many ? [{ id: 'line-move', name: `نقل الخط (${formatNumber(line.length)})`, icon: 'move' }] : []),
       { id: 'piece-move', name: many ? 'نقل القطعة' : 'نقل', icon: 'move' },
-      { id: 'piece-remove', name: many ? 'إزالة القطعة' : 'إزالة', icon: 'demolish' },
-      ...(many ? [{ id: 'line-remove', name: `إزالة الخط (${formatNumber(line.length)})`, icon: 'demolish' }] : []),
+      ...(stays ? [] : [{ id: 'piece-remove', name: many ? 'إزالة القطعة' : 'إزالة', icon: 'demolish' }]),
+      ...(many && removable === line.length ? [{ id: 'line-remove', name: `إزالة الخط (${formatNumber(line.length)})`, icon: 'demolish' }] : []),
       ...(other ? [{ id: 'wall-swap', name: `تحويل إلى ${other.name}`, icon: other.model === 'gate' ? 'shield' : 'build' }] : []),
       ...(rampart && isWallSpaced(defs) && session.planBorder(Date.now()).moved ? [{ id: 'wall-border', name: 'إلى الحدود الجديدة', icon: 'shield' }] : []),
     ];
     const refund = isWallRoad(piece) ? 'طريق السور مجاني فلا تسترد إزالته شيئًا' : `الإزالة تسترد ${formatNumber(defs.world.demolishRefundPercent)}٪`;
-    radial.open(pointAbove(at, 0.1), { title: def.name, subtitle: `النقل مجاني · ${refund}`, commands }, (cmd) => {
+    radial.open(pointAbove(at, 0.1), { title: def.name, subtitle: stays ? KEEP_ROAD : `النقل مجاني · ${refund}`, commands }, (cmd) => {
       radial.close();
       if (cmd.id === 'line-move' || cmd.id === 'piece-move') return setMode({ kind: 'line', edges: cmd.id === 'line-move' ? line : [edge], name: def.name });
       if (cmd.id === 'wall-border') return moveToBorder();
@@ -641,7 +653,7 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
         const result = session.swapWall(edge, other, Date.now());
         toast.show(result.ok ? `تحولت القطعة إلى ${other.name}` : result.reason);
       } else {
-        const removed = session.demolishRoads(cmd.id === 'line-remove' ? line : [edge], Date.now());
+        const { removed } = session.demolishRoads(cmd.id === 'line-remove' ? line : [edge], Date.now());
         toast.show(`أُزيلت ${formatNumber(removed)} قطعة ${def.name}`);
       }
       refresh(true);
@@ -651,15 +663,17 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
   /** ملخص خطة نقل: ما ينتقل مجانًا وما يُبنى بثمنه وما يُزال / A move plan in brief: what moves for free, what is built at its price and what is removed */
   const planText = (plan: LinePlan): string => [
     `تنتقل ${formatNumber(plan.moved)} قطعة مجانًا`,
-    plan.added ? `تُبنى ${formatNumber(plan.added)} جديدة (${costText(plan.cost)})` : '',
+    plan.added ? `تُبنى ${formatNumber(plan.added)} جديدة` : '',
+    plan.detour.length ? `طريق بديل ${formatNumber(plan.detour.length)} قطعة حتى لا ينقطع الوصول` : '',
     plan.removed ? `تُزال ${formatNumber(plan.removed)} زائدة` : '',
+    costText(plan.cost) ? `التكلفة ${costText(plan.cost)}` : '',
   ].filter(Boolean).join(' · ');
 
   /** يعرض الخطة على الأرض وينتظر التأكيد؛ ما يترك أثرًا كفتحة في السور يحتاج تأكيدًا ثانيًا / Shows the plan on the ground and waits; what leaves a mark, such as a gap in the wall, needs a second confirmation */
   function confirmPlan(title: string, replan: () => LinePlan, done: () => void, note = 'اسحب لتغيير الموضع. لا يتغير شيء قبل التأكيد', agreed = false): void {
     const plan = replan();
     const barred = new Set(plan.blocked);
-    roadPreview.showEdges([]);
+    roadPreview.showEdges(plan.detour);
     movePreview.showEdges(plan.edges.filter((e) => !barred.has(e)));
     barredPreview.showEdges(plan.blocked);
     const warning = plan.warnings.join('، ');
