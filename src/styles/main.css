@@ -357,6 +357,9 @@ button:focus-visible { outline: 2px solid var(--gold-soft); outline-offset: 2px;
 @media (max-width: 899px), (pointer: coarse) and (orientation: portrait), (pointer: coarse) and (max-height: 500px) {
   /* مساحة شريط النظام تُحسب أقل بقليل منها، فتبقى الأزرار فوقه بلا فراغ كبير / Slightly less than the system bar's inset, so buttons clear it without a big gap */
   :root { --gap: 6px; --foot: max(0px, calc(var(--safe-b) - 12px)); --top: calc(42px + var(--safe-t)); --dock: calc(52px + var(--foot)); --map: 128px; }
+  /* بلا ضبابية خلف اللوحات: تُعاد كل إطار فوق المشهد وتبطئ الجوال / No blur behind panels: it is redone over the scene every frame and slows phones */
+  .glass, .toast, .radial .opt { backdrop-filter: none; -webkit-backdrop-filter: none; }
+  .glass { background: rgba(14, 26, 30, 0.9); }
   .icon-btn { width: 40px; height: 40px; }
 
   /* شريط الموارد: صف واحد يُمرَّر أفقيًا / Resource strip: one horizontally scrolling row */
@@ -374,7 +377,7 @@ button:focus-visible { outline: 2px solid var(--gold-soft); outline-offset: 2px;
   .buildbar { left: calc(var(--gap) + var(--safe-l)); right: calc(var(--gap) + var(--safe-r)); bottom: calc(5px + var(--foot)); gap: 6px; z-index: 2; }
   .cats button { width: 40px; height: 40px; }
   .queue { display: none; }
-  .build-menu { padding: 6px; gap: 4px; background: rgba(14, 26, 30, 0.94); }
+  .build-menu { padding: 6px; gap: 4px; background: var(--glass-solid); }
   .build-menu header { font-size: 12px; padding-inline-start: 4px; }
   .cards { grid-auto-columns: 74px; gap: 5px; padding-bottom: 0; scrollbar-width: none; }
   .card { padding: 4px; gap: 2px; border-radius: 9px; }
