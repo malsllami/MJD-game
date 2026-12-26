@@ -2,6 +2,7 @@
 // File responsibility: day-night cycle — sun path, gradual sunrise and sunset, sky and fog colours, and lights that switch on at night
 
 import { Color3, Vector3, type Mesh, type Scene } from '@babylonjs/core';
+import type { SceneClock } from '../core/scene-clock';
 import { HORIZON, type Environment } from './environment';
 import { applyWaterNight } from './water';
 
@@ -79,7 +80,6 @@ const WINDOW_LIGHT = new Color3(1, 0.7, 0.36);
 
 export class DayNight {
   readonly lights = new NightLights();
-  private fraction = 0.3;
   /** مركز الظلال (مركز نظر الكاميرا) ونصف ضلعها / Shadow centre (the camera look-at point) and half-side */
   private focus = new Vector3(0, 0, 0);
   private shadowHalf = 60;
@@ -87,7 +87,7 @@ export class DayNight {
   constructor(
     scene: Scene,
     private readonly env: Environment,
-    private readonly dayLengthMinutes: number,
+    readonly clock: SceneClock,
     private readonly worldSpan: number,
     private readonly water: Mesh | null,
   ) {
@@ -111,18 +111,11 @@ export class DayNight {
 
   /** جزء اليوم الحالي: 0 منتصف الليل، 0.25 الشروق، 0.5 الظهر، 0.75 الغروب / Day fraction: 0 midnight, .25 sunrise, .5 noon, .75 sunset */
   get dayFraction(): number {
-    return this.fraction;
-  }
-
-  /** حساب جزء اليوم من ساعة الجهاز أو من مدة اليوم في اللعبة / Day fraction from the device clock or the game day length */
-  private fractionAt(now: Date): number {
-    if (this.dayLengthMinutes <= 0) return (now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds()) / 86400;
-    return (now.getTime() / (this.dayLengthMinutes * 60_000)) % 1;
+    return this.clock.fraction;
   }
 
   private update(now: Date): void {
-    this.fraction = this.fractionAt(now);
-    const angle = (this.fraction - 0.25) * Math.PI * 2;
+    const angle = (this.clock.tick(now) - 0.25) * Math.PI * 2;
     const elevation = Math.sin(angle);
     const position = new Vector3(Math.cos(angle), elevation, -0.45).normalize();
 

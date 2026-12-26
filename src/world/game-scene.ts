@@ -3,9 +3,11 @@
 
 import { Engine, Matrix, PointerEventTypes, Scene, Vector3, type AbstractMesh, type ShadowGenerator } from '@babylonjs/core';
 import { APP_CONFIG, type QualityPreset } from '../config/app.config';
+import { SceneClock } from '../core/scene-clock';
 import type { GameDefinitions, Tile, World } from '../core/types';
 import { sampleHeight, tileAtPoint, tileCenter, worldHalfExtents } from '../core/world-gen';
 import { ModelLibrary } from '../assets/model-library';
+import { loadSceneTime } from '../services/scene-time-store';
 import { DayNight } from './day-night';
 import { Nature } from './nature';
 import { GroundPainter } from './ground-material';
@@ -100,7 +102,7 @@ export function createGameScene(canvas: HTMLCanvasElement, world: World, defs: G
   // البحر في العالم المستوي خلف الغابة لا يُرى، فلا حاجة لانعكاس يعيد رسم الأرض مرتين كل إطار
   // On the flat world the sea is hidden past the forest, so it needs no reflections redrawing the ground twice a frame
   const water = createWater(scene, span, preset.waterReflections && !textured, [terrain, env.skybox]);
-  const dayNight = new DayNight(scene, env, defs.world.dayLengthMinutes, span, water);
+  const dayNight = new DayNight(scene, env, new SceneClock(defs.world.dayLengthMinutes, loadSceneTime()), span, water);
   const surface = new TerrainSurface(terrain, world);
   const library = new ModelLibrary(scene);
   // الطبيعة جزء من العالم نفسه، فتظهر من شاشة اختيار الموقع / Nature belongs to the world, so it shows from the start-site screen

@@ -33,6 +33,8 @@ async function bootstrap(): Promise<void> {
 
   const saves = new SaveService(worldSignature(defs.world));
   const saved = saves.load();
+  // مدينة جديدة تبدأ من صباحها / A new city starts in its morning
+  if (saved.kind !== 'loaded') game.dayNight.clock.restart();
   let session: GameSession;
   if (saved.kind === 'loaded') {
     session = GameSession.resume(defs, world, saves, saved.state, Date.now());

@@ -64,6 +64,7 @@ import { groupOf, LAYOUTS, type Group, type LayoutId } from '../core/city-planne
 import { isWallRoad } from '../core/wall-road';
 import { GROUPS } from '../ui/plan-preview';
 import { wallWorks } from '../core/wall-works';
+import { saveSceneTime } from '../services/scene-time-store';
 import type { GameSession } from './game-session';
 
 const TICK_MS = 250;
@@ -1224,8 +1225,11 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
   }
 
   window.setInterval(() => refresh(), TICK_MS);
-  window.setInterval(() => session.persist(), AUTOSAVE_MS);
-  const saveNow = () => session.persist();
+  const saveNow = () => {
+    session.persist();
+    saveSceneTime(game.dayNight.dayFraction);
+  };
+  window.setInterval(saveNow, AUTOSAVE_MS);
   window.addEventListener('pagehide', saveNow);
   document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && saveNow());
 
