@@ -85,6 +85,8 @@ export interface WorldSettings {
   irrigationSpeedPercent: number;
   /** ما ينتجه كل مربع من مسطح مائي موصول بالمدينة، في الدقيقة / What each tile of a water body joined to the city gives, per minute */
   pondWaterPerTile: number;
+  /** أبعد مسافة بالمربعات بين المخزن المتخصص ومنتجي موارده أو مساكنهم / The farthest a specialised store goes from its producers or their homes, in tiles */
+  storeReach: number;
   /** ساعات البوابة والسوق في يوم اللعبة (0 إلى 24)، للمشهد فقط / Gate and market hours in the game day (0 to 24), for the scene only */
   gateOpenHour: number;
   gateCloseHour: number;
@@ -93,7 +95,7 @@ export interface WorldSettings {
 }
 
 /** المنطقة المقترحة للمبنى / A building's suggested zone */
-export type PlacementZone = 'residential' | 'administrative' | 'industrial' | 'agricultural';
+export type PlacementZone = 'residential' | 'administrative' | 'industrial' | 'agricultural' | 'storage';
 
 export type WorldMode = 'flat' | 'continent';
 

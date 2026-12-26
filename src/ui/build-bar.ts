@@ -138,6 +138,7 @@ export class BuildBar {
         const where = b.allowedTerrain.map((id) => terrainName.get(id) ?? id).join('، ');
         const effects = [
           b.housing ? `يسكنه ${formatNumber(b.housing)}` : '',
+          Object.keys(b.storage).length ? `سعة ${list(b.storage)}` : '',
           Object.keys(b.production).length ? `+${list(b.production)} / د` : '',
           Object.keys(b.consumption).length ? `−${list(b.consumption)} / د` : '',
         ].filter(Boolean);

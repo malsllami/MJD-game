@@ -115,6 +115,8 @@ const BACKWARD_COMPATIBLE: Partial<WorldSettings> = {
   irrigationSpeedPercent: 100,
   // تعمل المسطحات بهذه القيمة حتى تصل من الشيت / Water bodies run on this value until the sheet provides it
   pondWaterPerTile: 2,
+  // المخازن المتخصصة / Specialised stores
+  storeReach: 3,
   // يوم المدينة شكلي، فيعمل بهذه الساعات حتى تصل من الشيت / The city's day is only visual, so it runs on these hours until the sheet provides them
   gateOpenHour: 5.5,
   gateCloseHour: 18.5,
@@ -160,7 +162,7 @@ function buildingLevels(raw: RawTables['buildingLevels']): BuildingLevel[] {
   }));
 }
 
-const ZONES: PlacementZone[] = ['residential', 'administrative', 'industrial', 'agricultural'];
+const ZONES: PlacementZone[] = ['residential', 'administrative', 'industrial', 'agricultural', 'storage'];
 
 /** منطقة معروفة أو null (القيمة الفارغة أو غير المعروفة بلا اقتراح) / A known zone or null (empty or unknown means no suggestion) */
 function zoneOf(raw: string | undefined): PlacementZone | null {

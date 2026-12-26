@@ -12,7 +12,7 @@ const MAX_SHIFT = 0.024;
 /** القرية الأولى أكثر عفوية، والمدينة أحياؤها أنظم / The first village is the loosest; the city's quarters are more orderly */
 const LOOSENESS: Record<Era, number> = { primitive: 1, settled: 0.8, transitional: 0.5, modern: 0.35 };
 /** المباني التي تميل؛ أما الحقول والحظائر والأسواق والساحات فتبقى مستقيمة / The buildings that lean; fields, pens, markets and squares stay straight */
-const LOOSE = /^(house|civic|development|bank|smithy|industry|storage-materials)/;
+const LOOSE = /^(house|civic|development|bank|smithy|industry|storage-(materials|wood|stone|metal))/;
 
 export interface Stance {
   /** الإزاحة كنسبة من المربع، والدوران / The shift as a tile fraction, and the turn */

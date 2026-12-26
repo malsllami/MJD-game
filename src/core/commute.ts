@@ -83,11 +83,12 @@ export function compoundTiles(state: Pick<GameState, 'settlement'>): Spot[] {
 /** نقطة التجمع أمام ساحة مجمع الحكم لمن لا مسكن لمهنته / The gathering place before the compound's square, for those whose trade has no home */
 export const gatheringPlace = (state: Pick<GameState, 'settlement'>): Spot => ({ x: state.settlement.x, z: state.settlement.z - (state.settlement.radius ?? 0) });
 
-/** المخزن الذي يستقبل إنتاج المبنى: أقرب مخزن عامل، وإلا مجمع الحكم؛ أو null إن لم يُنتج / The store taking a building's output: the nearest operating one, else the government compound; null when it produces nothing */
+/** المخزن الذي يستقبل إنتاج المبنى: الأكثر تخصصًا بها ثم الأقرب من المخازن العاملة، وإلا مجمع الحكم؛ أو null إن لم يُنتج / The store taking a building's output: the most specialised in it, then the nearest, of the operating ones, else the government compound; null when it produces nothing */
 function storeFor(b: PlacedBuilding, def: BuildingDef, operating: PlacedBuilding[], byId: ReadonlyMap<string, BuildingDef>): PlacedBuilding | null {
   const outputs = Object.keys(def.production).filter((id) => def.production[id] > 0);
   const far = (s: Spot) => Math.hypot(s.x - b.x, s.z - b.z);
-  return operating.filter((s) => s.uid !== b.uid && outputs.some((id) => (byId.get(s.buildingId)?.storage[id] ?? 0) > 0)).sort((p, q) => far(p) - far(q))[0] ?? null;
+  const kinds = (s: PlacedBuilding) => Object.keys(byId.get(s.buildingId)!.storage).length;
+  return operating.filter((s) => s.uid !== b.uid && outputs.some((id) => (byId.get(s.buildingId)?.storage[id] ?? 0) > 0)).sort((p, q) => kinds(p) - kinds(q) || far(p) - far(q))[0] ?? null;
 }
 
 /** الذهاب والعودة على الطريق نفسه؛ gate ترتيب زاوية البوابة عليه، أو -1 داخل السور / Going and returning the same way; gate is the gate corner's index on it, or -1 inside the wall */

@@ -187,6 +187,13 @@ const kiln = (x: number, z: number): Shape[] => [
 
 const logPile = (x: number, z: number, length = 2.4): Shape[] => [log(x - length / 2, 0, z - 0.42, length), log(x - length / 2, 0, z, length), log(x - length / 2, 0, z + 0.42, length), log(x - length / 2, 0.36, z - 0.21, length), log(x - length / 2, 0.36, z + 0.21, length), log(x - length / 2, 0.72, z, length)];
 
+/** كومة حجارة منحوتة / A stack of dressed stone */
+const stoneStack = (x: number, z: number): Shape[] => [[-0.55, 0], [0.55, 0], [0, 0.55]].map(([dx, y]): Shape => ({ kind: 'block', x: x + dx, y, z, w: 1, h: 0.52, d: 1.3, color: STONE, surface: 'stone' }));
+/** ألوان السبائك / Ingot colours */
+const IRON: Rgb = [0.5, 0.54, 0.6];
+const COPPER: Rgb = [0.8, 0.46, 0.27];
+const SILVER: Rgb = [0.86, 0.89, 0.92];
+
 // ===== الأنماط / Styles =====
 
 type LookSet = Record<string, Assembly[]>;
@@ -311,6 +318,41 @@ function looks(manner: Manner, grown = manner === 'najdi'): LookSet {
       }),
     ],
     'storage-materials': [building(n('storage-materials'), { walls: [...plain(manner, { x: -1.9, z: -1.6, w: 4, h: 3, d: 4.2 }), ...door(manner, -1.9, 0.45, 0, 1.6, 2.1)], detail: [...shelter(2.2, -1.2, 3.4, 4.2, 2.7), ...logPile(2.2, -1.8, 2.6), { kind: 'block', x: 2.2, y: 0, z: 0.1, w: 2.2, h: 0.8, d: 0.9, color: STONE, surface: 'stone' }, crate(-2.8, 2.2), crate(-1.8, 2.5, 0.7), jar(-0.6, 2.4), boulder(2.6, 2.6, 0.55), boulder(1.7, 2.9, 0.42)] })],
+    'storage-wood': [
+      // سقيفة سعف مفتوحة فوق أكوام جذوع، ومكتب أمين المخزن / An open palm-roofed shed over log piles, and the keeper's room
+      building(n('storage-wood'), {
+        walls: [...plain(manner, { x: -2.6, z: -1.9, w: 2.4, h: 2.7, d: 2.6 }), ...door(manner, -2.6, -0.55, 0, 1.1, 2)],
+        detail: [...shelter(1.3, -1.2, 4.6, 4, 3), ...logPile(1.3, -2.1, 3.4), ...logPile(1.3, -0.4, 3.4), ...logPile(1.6, 2.4, 2.8), crate(-2.6, 1.6), crate(-1.7, 2.2, 0.7)],
+      }),
+    ],
+    'storage-stone': [
+      // فناء بسور منخفض وصفوف حجارة منحوتة / A low-walled yard with rows of dressed stone
+      building(n('storage-stone'), {
+        base: [...lowWall(manner, 0, -3.1, 7, true, 1.3), ...lowWall(manner, -3.4, 0, 6, false, 1.3), ...lowWall(manner, 3.4, 0, 6, false, 1.3)],
+        walls: [...plain(manner, { x: -1.9, z: -1.7, w: 2.6, h: 2.7, d: 2.4 }), ...door(manner, -1.9, -0.45, 0, 1.1, 2)],
+        detail: [...stoneStack(1.6, -1.9), ...stoneStack(1.6, 0.3), ...stoneStack(-1.8, 1.7), boulder(2.5, 2.4, 0.6, 3), boulder(1.5, 2.7, 0.4, 7)],
+      }),
+    ],
+    'storage-metal': [
+      // خزنة طين متينة ببرج حراسة وصناديق وسبائك / A sturdy mud vault with a watch tower, crates and ingots
+      building(n('storage-metal'), {
+        walls: [...plain(manner, { x: 0.6, z: -1.2, w: 5, h: 3.3, d: 4 }), ...door(manner, 0.6, 0.85, 0, 1.5, 2.2), ...squareTower(manner, -2.7, -1.8, 1.9, 5.2)],
+        detail: [
+          crate(-1.6, 2, 0.8), crate(2.8, 2, 0.9), crate(2.8, 2, 0.6, 0.76),
+          ...[[0, IRON], [1, COPPER], [2, SILVER]].flatMap(([i, color]): Shape[] => [0, 0.2].map((y): Shape => ({ kind: 'block', x: -0.5 + (i as number) * 0.95, y, z: 2.5, w: 0.75 - y, h: 0.2, d: 0.45, color: color as Rgb }))),
+        ],
+      }),
+    ],
+    'storage-water': [
+      // خزان مرتفع الحافة بماء ظاهر وجرار حوله / A raised cistern showing its water, with jars around it
+      building(n('storage-water'), {
+        // الرصيف إطار حول الماء حتى لا يغطيه / The paving is a frame around the water so it never covers it
+        base: [[0, -2.75, 7, 1.1], [0, 2.75, 7, 1.1], [-2.95, 0, 1.1, 4.4], [2.95, 0, 1.1, 4.4]].map(([x, z, w, d]): Shape => ({ kind: 'block', x, y: 0, z, w, h: 0.22, d, color: STONE, surface: 'stone' })),
+        walls: [...lowWall(manner, 0, -2.2, 5, true, 1), ...lowWall(manner, 0, 2.2, 5, true, 1), ...lowWall(manner, -2.4, 0, 4.6, false, 1), ...lowWall(manner, 2.4, 0, 4.6, false, 1)],
+        detail: [jar(-3.1, 2.7, 1.1), jar(-2.3, 2.9, 0.9), jar(3.1, 2.7, 1), jar(3, -2.8, 0.9), ...shelter(-3, -2.6, 1.6, 1.4, 2.4)],
+        water: { x: 0, z: 0, size: 5 },
+      }),
+    ],
     utility: [building(n('utility'), { base: [{ kind: 'block', x: 0, y: 0, z: 0, w: 7.6, h: 0.5, d: 6.4, round: 0.4, color: STONE, surface: 'stone' }], walls: [...squareTower(manner, -1.9, -0.6, 3, 6), ...plain(manner, { x: 1.8, z: -0.8, w: 3.4, h: 3, d: 3.6 }), ...door(manner, 1.8, 0.95)], detail: [jar(3.2, 2, 1, 0.5), jar(2.5, 2.3, 0.8, 0.5)] })],
 
     pond: [building(n('pond'), { detail: [...pondShore()], water: { x: 0, z: 0, size: 7.4 } })],

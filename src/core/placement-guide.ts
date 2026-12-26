@@ -3,6 +3,7 @@
 
 import { buildingAt, checkMove, connectedRoads, type Check, depositAt, hasRoadAccess, isFertile, isSettlementTile, isWaterTile, tileKey } from './economy';
 import { barredToOutworks, isOutwork } from './outskirts';
+import { storeAnchors, storeTest } from './store-sites';
 import { isWallSpaced, touchesWall } from './wall-spacing';
 import type { BuildingDef, GameDefinitions, GameState, World } from './types';
 
@@ -19,6 +20,16 @@ function tiles(n: number, format: (n: number) => string): string {
   if (n === 1) return 'مربع واحد';
   if (n === 2) return 'مربعين';
   return n <= 10 ? `${format(n)} مربعات` : `${format(n)} مربعًا`;
+}
+
+/** دالة تحكم على مربع: هل يصله طريق على بعد d مربعات أو أقل؟ وnull إن كانت المسافة صفرًا / A per-tile test: is a road within d tiles? null when the distance is zero */
+function nearRoad(state: GameState, d: number, now: number): ((x: number, z: number) => boolean) | null {
+  if (d <= 0) return null;
+  const roads = connectedRoads(state, now, true);
+  return (x, z) => {
+    for (let dz = -d; dz <= d; dz++) for (let dx = -d; dx <= d; dx++) if (hasRoadAccess(state, x + dx, z + dz, roads)) return true;
+    return false;
+  };
 }
 
 /**
@@ -41,14 +52,13 @@ export function zoneTest(defs: GameDefinitions, state: GameState, building: Buil
       // مع الأرض الخصبة يُقترح الخصب، وإلا الأطراف خارج السكن / With fertile land the fertile tiles are suggested, else the outskirts past the homes
       if (defs.world.plainFarmPercent < 100) return (x, z) => isFertile(state, x, z) && !barred.has(tileKey(x, z));
       return residentialZoneRadius > 0 ? (x, z) => distanceToGovernment(state, x, z) > residentialZoneRadius : null;
-    case 'industrial': {
-      if (industrialRoadDistance <= 0) return null;
-      const roads = connectedRoads(state, now, true);
-      const d = industrialRoadDistance;
-      return (x, z) => {
-        for (let dz = -d; dz <= d; dz++) for (let dx = -d; dx <= d; dx++) if (hasRoadAccess(state, x + dx, z + dz, roads)) return true;
-        return false;
-      };
+    case 'industrial':
+      return nearRoad(state, industrialRoadDistance, now);
+    case 'storage': {
+      // قرب مهنته وعلى طريق؛ وبلا أهل مهنة بعد يكفيه الطريق / Near its trade and on a road; with nobody of the trade yet, the road is enough
+      const byTrade = storeTest(state, defs, building);
+      const byRoad = nearRoad(state, industrialRoadDistance, now);
+      return byTrade && byRoad ? (x, z) => byTrade(x, z) && byRoad(x, z) : byTrade ?? byRoad;
     }
     default:
       return null;
@@ -76,6 +86,12 @@ export function placementAdvice(
     case 'agricultural':
       if (defs.world.plainFarmPercent < 100) return `الأرض هنا غير خصبة فالإنتاج ${format(defs.world.plainFarmPercent)}٪ فقط؛ ابنِ على أرض خصبة قرب الماء`;
       return `يُنصح ببناء المزارع والحظائر على أطراف القرية بعد ${tiles(residentialZoneRadius, format)} من ${government} لتبقى قربه للمساكن`;
+    case 'storage': {
+      const names = new Map(defs.buildings.map((b) => [b.id, b.name]));
+      const near = [...new Set(storeAnchors(state, defs, building).map((b) => names.get(b.buildingId)))];
+      if (near.length && defs.world.storeReach > 0) return `يُنصح ببناء ${building.name} على طريق داخل السور، على بعد ${tiles(defs.world.storeReach, format)} أو أقل من: ${near.join('، ')}`;
+      return `يُنصح ببناء ${building.name} على طريق أو على بعد ${tiles(industrialRoadDistance, format)} منه لتصل إليه البضائع`;
+    }
     case 'industrial':
       return `يُنصح ببناء ${building.name} على طريق أو على بعد ${tiles(industrialRoadDistance, format)} منه لتصل إليه البضائع`;
     default:

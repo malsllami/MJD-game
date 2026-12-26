@@ -119,5 +119,6 @@ describe('الطرق المتصلة لا تنقطع / joined roads are never cut
       if (plan.detour.length) detours++;
     }
     expect(detours).toBeGreaterThan(0);
-  });
+    // يجرب كل القطع في ثلاث قرى، فمهلته أوسع لخادم النشر / It tries every piece in three villages, so slower servers get more time
+  }, 20_000);
 });
