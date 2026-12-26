@@ -35,10 +35,14 @@ export interface PanelActions {
   plan(layout: LayoutId): CityPlan;
   previewLayout(layout: LayoutId): void;
   /** المركز الجديد: المقترح والمحجوز، ومعاينته على الأرض، وإلغاء حجزه / The new centre: suggested and reserved, its preview on the ground, and dropping the reservation */
-  centre(): { suggested: CentrePlan | null; reserved: boolean };
+  centre(): { suggested: CentrePlan | null; reserved: boolean; occupied: number };
+  clearCentre(): void;
   previewCentre(): void;
   releaseCentre(): void;
   move(uid: string): void;
+  /** كم مبنى من نوعه يمكن نقله معه؛ صفر لما لا يُنقل / How many of its kind can move with it; zero for what cannot move */
+  groupSize(uid: string): number;
+  moveGroup(uid: string): void;
   demolish(uid: string): void;
 }
 
@@ -183,7 +187,7 @@ export class BuildingPanel {
     switch (kind) {
       case 'government':
         return [
-          { id: 'nation', name: 'الدولة', body: () => this.nationTab() },
+          { id: 'nation', name: 'الدولة', body: () => this.centreCard() + this.nationTab() },
           { id: 'upgrade', name: 'الترقية', body: () => this.upgradeTab(), lead: () => this.upgradeLead() },
           { id: 'army', name: 'الجيش', body: () => `<div class="empty">${icon('army')}<p>لم يُنشأ جيش بعد؛ يُفتح الجيش مع ثكنة المدينة.</p></div>` },
         ];
@@ -246,15 +250,15 @@ export class BuildingPanel {
       return `<button type="button" class="layout-card" data-layout="${id}" ${done ? 'disabled' : ''}>${planPicture(plan, defs)}<b>${esc(name)}</b><small>${esc(about)}</small><small class="fx">${esc(note)}</small></button>`;
     }).join('') };
     const legend = Object.values(GROUPS).map((g) => `<span><i style="background:${g.color}"></i>${esc(g.name)}</span>`).join('');
-    return `${this.centreCard()}<p class="panel-note">اختر نموذجًا لتراه على الأرض مع تكلفته. لا يتغير شيء حتى تعتمده.</p><div class="legend">${legend}</div><div class="layouts">${this.planned.cards}</div>`;
+    return `<p class="panel-note">اختر نموذجًا لتراه على الأرض مع تكلفته. لا يتغير شيء حتى تعتمده.</p><div class="legend">${legend}</div><div class="layouts">${this.planned.cards}</div>`;
   }
 
   /** بطاقة المركز الجديد، تظهر حين يبعد وسط المدينة عن مبنى الحكم أو حين يُحجز موقع / The new centre's card, shown when the city's middle is away from the government building or a site is reserved */
   private centreCard(): string {
-    const { suggested, reserved } = this.actions.centre();
+    const { suggested, reserved, occupied } = this.actions.centre();
     if (!suggested && !reserved) return '';
-    const text = reserved ? 'موقع المركز الجديد محجوز، ولا يُبنى فيه شيء' : `وسط المدينة صار أبعد من مبنى الحكم بنحو ${formatNumber(Math.round(suggested!.away))} مربعات`;
-    return `<h3>مركز المدينة</h3><p class="panel-note">${esc(text)}</p><div class="bp-pair">${suggested ? '<button type="button" class="text-btn" data-centre="show">راجع الموقع المقترح</button>' : ''}${reserved ? '<button type="button" class="text-btn" data-centre="release">إلغاء الحجز</button>' : ''}</div><h3>نماذج التخطيط</h3>`;
+    const text = reserved ? `موقع المركز الجديد محجوز، ولا يُبنى فيه شيء. ${occupied ? `يشغله ${formatNumber(occupied)} مبنى` : 'الموقع خالٍ'}` : `وسط المدينة صار أبعد من مبنى الحكم بنحو ${formatNumber(Math.round(suggested!.away))} مربعات`;
+    return `<h3>مركز المدينة</h3><p class="panel-note">${esc(text)}</p><div class="bp-pair">${suggested ? '<button type="button" class="text-btn" data-centre="show">راجع الموقع المقترح</button>' : ''}${reserved && occupied ? '<button type="button" class="text-btn ok" data-centre="clear">أخلِ الموقع</button>' : ''}${reserved ? '<button type="button" class="text-btn" data-centre="release">إلغاء الحجز</button>' : ''}</div>`;
   }
 
   /** شروط الترقية / Upgrade conditions */
@@ -396,6 +400,7 @@ export class BuildingPanel {
     return `<p class="panel-note">النقل يكلّف ${formatNumber(movePercent(defs, this.context().state, this.context().now))}٪ من تكلفة البناء، والهدم يسترد ${formatNumber(defs.world.demolishRefundPercent)}٪ (${esc(refund || 'لا شيء')}).</p>
       <div class="bp-pair">
         <button type="button" class="text-btn ok" data-act="move">نقل</button>
+        ${this.actions.groupSize(this.placed()?.uid ?? '') > 1 ? '<button type="button" class="text-btn" data-act="move-group">نقل مجموعة</button>' : ''}
         <button type="button" class="text-btn sell" data-act="demolish">${confirming ? 'اضغط مرة أخرى للتأكيد' : 'هدم'}</button>
       </div>`;
   }
@@ -428,6 +433,10 @@ export class BuildingPanel {
       this.close();
       return this.actions.previewCentre();
     }
+    if (centre === 'clear') {
+      this.close();
+      return this.actions.clearCentre();
+    }
     if (centre === 'release') {
       this.actions.releaseCentre();
       return this.render(true);
@@ -447,6 +456,9 @@ export class BuildingPanel {
       const check = Number.isFinite(amount) ? checkTrade(state, defs, this.resource, amount, act, now) : { ok: false as const, reason: 'أدخل كمية صحيحة' };
       const result = check.ok ? this.actions.trade(this.resource, amount, act) : check;
       this.message = result.ok ? `تمت الصفقة: ${act === 'buy' ? 'شراء' : 'بيع'} ${formatNumber(amount)}` : result.reason;
+    } else if (act === 'move-group' && placed) {
+      this.close();
+      return this.actions.moveGroup(placed.uid);
     } else if (act === 'move' && placed) {
       this.actions.move(placed.uid);
       return this.close();

@@ -12,6 +12,7 @@ import {
   autoRoadPath, capacityAt, edgeCorners, isSettlementTile, isUnderConstruction, isWall, netRates, placeWallPath, wallAt, nextStage, pathEdges, placeRoadPath, roadAt, stageById, surveyCost, tileKey, annexCost, knownDeposits, isTorch, movePercent, PAVING_MODELS, checkTorch, torchNear, torchPoint, wallLine, innerWalls,
   hubCorners,
 } from '../core/economy';
+import { fixedReason, onCentreSite, sameKind, type GroupMove } from '../core/group-move';
 import { gateSpots, marketGateEdges, SIDE_NAMES, wholeGates } from '../core/main-gates';
 import { checkClearing, clearingParcel, expansionQuota, isForestMode, runningClearings, waterTiles } from '../core/frontier';
 import { canalNetwork, isCanal } from '../core/irrigation';
@@ -39,6 +40,7 @@ import { BuildingModels, partsFor } from '../world/building-models';
 import type { DragPoint, GameScene } from '../world/game-scene';
 import { GhostPreview } from '../world/ghost-preview';
 import { GridLines } from '../world/grid-lines';
+import { reserveAt } from '../core/city-centre';
 import { GateMarker } from '../world/gate-marker';
 import { RoadNetwork } from '../world/road-network';
 import { falajEdges, Waterways } from '../world/waterways';
@@ -115,6 +117,8 @@ type Mode =
   | { kind: 'road'; building: BuildingDef }
   | { kind: 'bulldoze' }
   | { kind: 'move'; uid: string }
+  /** نقل مجموعة من نوع واحد: تُختار بالضغط، ثم يُضغط مكانها / Moving a group of one kind: picked by tapping, then its place is tapped */
+  | { kind: 'group'; uids: string[]; target: Tile | null }
   /** نقل قطع مرسومة على الحواف بالسحب / Moving pieces drawn on edges, by dragging */
   | { kind: 'line'; edges: string[]; name: string }
   /** بوابة رئيسية جديدة، أو نقل بوابة أضلاعها from / A new main gate, or moving the one whose edges are from */
@@ -166,8 +170,12 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
   const planFills = Object.fromEntries(Object.entries(GROUPS).map(([group, { color }]) => [group, new TileSetFill(game.scene, world, Color3.FromHexString(color), 0.72, 0.16)])) as Record<Group, TileSetFill>;
   let planLabels: { name: string; x: number; z: number }[] = [];
   // موقع المركز الجديد: الأحمر للمجمع، والأصفر لما حوله / The new centre's site: red for the compound, yellow for its surroundings
-  const centreFills = { core: new TileSetFill(game.scene, world, new Color3(0.95, 0.25, 0.2), 0.5, 0.2), around: new TileSetFill(game.scene, world, new Color3(1, 0.8, 0.25), 0.4, 0.18) };
+  const centreFills = { core: new TileSetFill(game.scene, world, new Color3(0.95, 0.25, 0.2), 0.5, 0.2), around: new TileSetFill(game.scene, world, new Color3(1, 0.8, 0.25), 0.4, 0.18), fixed: new TileSetFill(game.scene, world, new Color3(0.55, 0.55, 0.58), 0.75, 0.22) };
+  // المباني المختارة لنقل جماعي / The buildings chosen for a group move
+  const groupPicked = new TileSetFill(game.scene, world, new Color3(1, 0.82, 0.2), 0.75, 0.22);
   let centreShown = '';
+  /** خطة نقل مبانٍ معروضة، فلا يمسح التحديث الدوري مواقعها / A building move plan is shown, so the regular refresh does not wipe its places */
+  let planning = false;
   // ما لا يصح نقله إلى موضعه يظهر بالأحمر / Pieces that cannot move to their place show in red
   const gateMarker = new GateMarker(game.scene, world);
   const barredPreview = new GridLines(game.scene, world, new Color3(1, 0.3, 0.25), 1, 0.34);
@@ -261,7 +269,17 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
       },
       plan: (layout) => session.planCity(layout, Date.now()),
       previewLayout: (layout) => previewLayout(layout),
-      centre: () => ({ suggested: session.suggestedCentre(), reserved: !!session.state.centreSite }),
+      groupSize: (uid) => {
+        const kind = sameKind(session.state, uid);
+        const def = byId.get(kind[0]?.buildingId ?? '');
+        return def && !fixedReason(def) ? kind.length : 0;
+      },
+      moveGroup: (uid) => {
+        setMode({ kind: 'group', uids: [uid], target: null });
+        showGroup();
+      },
+      clearCentre: () => clearCentre(),
+      centre: () => ({ suggested: session.suggestedCentre(), reserved: !!session.state.centreSite, occupied: onCentreSite(session.state, defs).movable.length }),
       previewCentre: () => previewCentre(),
       releaseCentre: () => {
         session.reserveCentre();
@@ -406,15 +424,18 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     barredPreview.clear();
     movePreview.clear();
     gateMarker.show([], true);
-    for (const fill of [...Object.values(planFills), ...Object.values(centreFills)]) fill.clear();
+    for (const fill of [...Object.values(planFills), ...Object.values(centreFills), groupPicked]) fill.clear();
     planLabels = [];
     clearPreview();
+    planning = next.kind === 'group';
     game.setTileDrag(next.kind === 'road' ? gridDrawing(next.building) : next.kind === 'bulldoze' ? gridDrawing(null) : next.kind === 'line' ? lineDragging(next.edges, next.name) : next.kind === 'gate' ? gateDrawing(next.from) : null);
     refreshAllowed();
   }
 
   /** أرض الدولة للمبنى المختار أو المنقول: الأخضر موقعه، والأحمر ممنوع عليه / The nation's land for the chosen or moving building: green is its site, red is barred */
   function refreshAllowed(): void {
+    // خطة نقل المباني ترسم مواقعها بنفسها / A building move plan draws its own places
+    if (planning) return;
     const now = Date.now();
     const state = session.state;
     const current = mode;
@@ -614,6 +635,7 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     if (mode.kind === 'torch') return previewTorch(mode.building, at, mode.movingUid);
     if (mode.kind === 'place') return previewBuild(mode.building, tile);
     if (mode.kind === 'move') return previewMove(mode.uid, tile);
+    if (mode.kind === 'group') return pickForGroup(tile);
     if (mode.kind === 'road' || mode.kind === 'bulldoze' || mode.kind === 'line' || mode.kind === 'gate') return;
     // السور يُختار من أي جزء يراه اللاعب منه، لا من أسفله فقط / A wall is picked by any part the player sees, not only its foot
     const seen = villageWall.pick(sight);
@@ -764,6 +786,68 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     confirmPlan('نقل السور إلى الحدود الجديدة', () => session.planBorder(Date.now()), () => setMode({ kind: 'idle' }), 'الخط الأخضر موضعه الجديد. لا يتغير شيء قبل التأكيد');
   }
 
+  /** المجموعة المختارة بالأصفر، وما يمكن ضمه إليها بإطار، ومواقعها الجديدة بالأخضر / The chosen group in yellow, what can join it outlined, and its new places in green */
+  function showGroup(): void {
+    if (mode.kind !== 'group') return;
+    const { uids, target } = mode;
+    const chosen = new Set(uids);
+    const kind = sameKind(session.state, uids[0]);
+    const { name } = byId.get(kind[0].buildingId)!;
+    const cancel = () => setMode({ kind: 'idle' });
+    groupPicked.show(kind.filter((b) => chosen.has(b.uid)).map((b) => tileKey(b.x, b.z)));
+    allowed.show(kind.filter((b) => !chosen.has(b.uid)).map((b) => tileKey(b.x, b.z)));
+    const title = `نقل ${formatNumber(uids.length)} من ${formatNumber(kind.length)} · ${name}`;
+    if (!target) {
+      openSites.show([]);
+      if (uids.length < kind.length) toast.show('اضغط مباني أخرى من النوع نفسه لضمها', 12000, { label: `اختر الكل (${formatNumber(kind.length)})`, run: () => { if (mode.kind === 'group') { mode.uids = kind.map((b) => b.uid); showGroup(); } } });
+      return confirm.show(null, title, 'اضغط المكان الجديد على الأرض', false, () => {}, cancel, 'الأصفر ما اخترته. اضغط المبنى مرة أخرى لإخراجه من المجموعة');
+    }
+    const replan = () => session.planGroup(uids, target, Date.now());
+    confirmMoves(title, replan, 'اضغط مكانًا آخر لتغييره. لا يتغير شيء قبل التأكيد');
+  }
+
+  function pickForGroup(tile: Tile): void {
+    if (mode.kind !== 'group') return;
+    const hit = buildingAt(session.state, tile.x, tile.z);
+    const { uids } = mode;
+    if (hit && sameKind(session.state, uids[0]).some((b) => b.uid === hit.uid)) {
+      const next = uids.includes(hit.uid) ? uids.filter((u) => u !== hit.uid) : [...uids, hit.uid];
+      if (next.length) mode.uids = next;
+    } else mode.target = tile;
+    showGroup();
+  }
+
+  /** مواقع خطة نقل بالأخضر مع العدد والتكلفة، وتنتظر التأكيد / A move plan's places in green with the count and cost, waiting for confirmation */
+  function confirmMoves(title: string, replan: () => GroupMove, hint: string): void {
+    const plan = replan();
+    planning = true;
+    openSites.show(plan.moves.map((m) => tileKey(m.to.x, m.to.z)));
+    const detail = `ينتقل ${formatNumber(plan.moves.length)} مبنى · ${costText(plan.cost) || 'مجانًا'} · يتم فورًا`;
+    confirm.show(null, title, plan.ok ? detail : plan.reason, plan.ok, () => {
+      const result = session.applyMoves(replan);
+      toast.show(result.ok ? `انتقل ${formatNumber(plan.moves.length)} مبنى` : result.reason);
+      setMode({ kind: 'idle' });
+      refresh(true);
+    }, () => setMode({ kind: 'idle' }), hint);
+  }
+
+  /** إخلاء الموقع المحجوز: الأحمر للموقع، والأخضر للبدائل، والأصفر لما سينتقل، والرمادي لما لا يُنقل / Clearing the reserved site: red for it, green for the alternatives, yellow for what moves, grey for what cannot */
+  function clearCentre(): void {
+    const { centreSite, settlement } = session.state;
+    if (!centreSite) return;
+    closeSelection();
+    setMode({ kind: 'idle' });
+    const { movable, fixed } = onCentreSite(session.state, defs);
+    const keys = (list: { x: number; z: number }[]) => list.map((b) => tileKey(b.x, b.z));
+    const taken = new Set(keys([...movable, ...fixed]));
+    centreFills.core.show(reserveAt(centreSite, settlement.radius ?? 0).filter((k) => !taken.has(k)));
+    groupPicked.show(keys(movable));
+    centreFills.fixed.show(keys(fixed));
+    const at = game.tileAnchor(tileAt(centreSite.x, centreSite.z));
+    game.camera.focus(at.x, at.z);
+    confirmMoves('إخلاء موقع المركز', () => session.planClearing(Date.now()), 'الأصفر ينتقل إلى الأخضر، والرمادي يبقى مكانه. لا يتغير شيء قبل التأكيد');
+  }
+
   /** المركز المقترح على الأرض قبل حجزه؛ الحجز يمنع البناء فيه ولا ينقل شيئًا / The suggested centre on the ground before reserving it; reserving bars building there and moves nothing */
   function previewCentre(): void {
     const plan = session.suggestedCentre();
@@ -778,8 +862,9 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     const detail = [`يبعد ${formatNumber(Math.round(plan.away))} مربعات عن مبنى الحكم`, plan.occupied.length ? `يشغله ${formatNumber(plan.occupied.length)} مبنى` : 'الموقع خالٍ'].join(' · ');
     confirm.show(null, 'حجز موقع المركز الجديد', detail, true, () => {
       session.reserveCentre(plan.site);
-      toast.show('حُجز الموقع. تجده في مبنى الحكم، تبويب التخطيط', 5000);
       setMode({ kind: 'idle' });
+      const occupied = onCentreSite(session.state, defs).movable.length;
+      toast.show('حُجز الموقع. تجده في مبنى الحكم', 7000, occupied ? { label: 'أخلِ الموقع', run: clearCentre } : undefined);
       refresh(true);
     }, () => setMode({ kind: 'idle' }), 'الأحمر لمبنى الحكم والأصفر لساحته وطرقه. الحجز يمنع البناء فيه ولا ينقل شيئًا');
   }

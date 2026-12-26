@@ -16,6 +16,7 @@ import { waterTheHomes } from '../core/village-water';
 import { moveLine, moveWallToBorder, type LinePlan } from '../core/line-move';
 import { guardRoads } from '../core/road-guard';
 import { suggestCentre, type CentrePlan } from '../core/city-centre';
+import { planClearing, planGroupMove, type GroupMove } from '../core/group-move';
 import { closeGate, planGate, wholeGates, type GatePlan } from '../core/main-gates';
 import { layWallRoad } from '../core/wall-road';
 import { isRampart, spaceOldWall } from '../core/wall-spacing';
@@ -179,6 +180,26 @@ export class GameSession {
     const { walls, territory } = this.current;
     if (this.centre?.walls !== walls || this.centre.size !== territory.length) this.centre = { walls, size: territory.length, plan: suggestCentre(this.current, this.defs, this.world) };
     return this.centre.plan;
+  }
+
+  /** خطة نقل مجموعة أو إخلاء موقع المركز، بلا تغيير شيء / A plan for moving a group or clearing the centre's site, changing nothing */
+  planGroup(uids: readonly string[], target: { x: number; z: number }, now: number): GroupMove {
+    this.tick(now);
+    return planGroupMove(this.current, this.defs, this.world, uids, target, now);
+  }
+
+  planClearing(now: number): GroupMove {
+    this.tick(now);
+    return planClearing(this.current, this.defs, this.world, now);
+  }
+
+  /** اعتماد خطة نقل مبانٍ بعد حسابها من جديد على الحالة الآن / Approve a building move plan, worked out again on the present state */
+  applyMoves(replan: () => GroupMove): Check {
+    const plan = replan();
+    if (!plan.ok) return { ok: false, reason: plan.reason };
+    this.current = plan.state;
+    this.persist();
+    return { ok: true };
   }
 
   /** حجز موقع المركز الجديد، أو إلغاء الحجز بلا موقع / Reserve the new centre's site, or drop the reservation when given none */
