@@ -8,7 +8,8 @@
 
 import { Color3, Matrix, Mesh, MeshBuilder, PointLight, Quaternion, StandardMaterial, TransformNode, Vector3, type Scene, type ShadowGenerator } from '@babylonjs/core';
 import { GOLD, MUD, MUD_DARK, MUD_PALE, PLASTER, RED, scatter, squareTower, STONE, triangleBand, WOOD, WOOD_DARK, type Manner, type Shape } from '../assets/oasis-shapes';
-import { edgeCorners, isUnderConstruction, tileKey } from '../core/economy';
+import { edgeCorners, isUnderConstruction } from '../core/economy';
+import { towerCorners } from '../core/garrison';
 import { gateOpenings, outwardOf, type Opening } from '../core/gate-plan';
 import type { BuildingDef, GameState, WallStyle, World } from '../core/types';
 import { sampleHeight, worldHalfExtents } from '../core/world-gen';
@@ -32,8 +33,6 @@ const GATE_HALF = 3.1;
 const GATE_TOWER = 3.4;
 const GATE_FORWARD = 0.7;
 const SMALL_GATE_HALF = 1.2;
-/** الأبراج على الزوايا كل هذا العدد من الأضلاع على الأقل / Towers on corners at least this many edges apart */
-const TOWER_EVERY = 3;
 /** بعد فتحة الحراسة عن مركز البوابة، ونصف عرضها وارتفاعها بالمتر / The guards' wicket: its distance from the gate's centre, half width and height in metres */
 export const WICKET_ALONG = 1.5;
 const WICKET_HALF = 0.42;
@@ -69,6 +68,8 @@ export class VillageWall {
   private readonly leaves: { hinge: TransformNode; swing: number }[] = [];
   private readonly wickets: Mesh[] = [];
   private towers: { x: number; z: number; tops: Vector3[] }[] = [];
+  /** أسطح أبراج الزوايا / The corner towers' roofs */
+  cornerTops: Vector3[] = [];
   private open = 1;
   private wicket = 0;
   /** ما يرتفع الآن: مقاطع السور وصاحب كل منها، وأجزاء البوابة / What is rising now: wall sections with each one's piece, and gate parts */
@@ -112,6 +113,7 @@ export class VillageWall {
     this.leaves.length = 0;
     this.wickets.length = 0;
     this.towers = [];
+    this.cornerTops = [];
     this.rising = null;
     this.risingGates.length = 0;
     this.root = null;
@@ -263,13 +265,10 @@ export class VillageWall {
   /** أبراج مربعة على زوايا السور / Square towers on the wall's corners */
   private drawTowers(style: WallStyle, edges: string[]): void {
     const { tower, manner } = STYLES[style];
-    const picked: [number, number][] = [];
-    for (const c of turningCorners(edges)) {
-      const [x, z] = c.split(',').map(Number);
-      if (!picked.some(([px, pz]) => Math.max(Math.abs(px - x), Math.abs(pz - z)) < TOWER_EVERY)) picked.push([x, z]);
-    }
+    const picked = towerCorners(edges);
+    this.cornerTops = picked.map(({ x, z }) => this.point(x, z).addInPlaceFromFloats(0, (tower - TOWER_PARAPET) * this.metre, 0));
     const scale = new Vector3(this.metre, this.metre, this.metre);
-    this.instances(shapeMesh(this.scene, `wall-tower-${style}`, squareTower(manner, 0, 0, 2.9, tower)), null, picked.map(([x, z]) => Matrix.Compose(scale, Quaternion.Identity(), this.point(x, z))));
+    this.instances(shapeMesh(this.scene, `wall-tower-${style}`, squareTower(manner, 0, 0, 2.9, tower)), null, picked.map(({ x, z }) => Matrix.Compose(scale, Quaternion.Identity(), this.point(x, z))));
   }
 
   /**
@@ -461,16 +460,4 @@ function gateShapes(style: WallStyle, main: boolean): Shape[] {
   out.push({ kind: 'block', x: 0, y: lintel - 0.16, z: -0.98, w: half * 2 + 0.5, h: 0.3, d: 0.16, color: PLASTER });
   for (const [x, z] of BRAZIERS) out.push({ kind: 'turned', x, y: 0, z, sides: 9, color: STONE, surface: 'stone', profile: [[0, 0.36], [0.2, 0.26], [0.95, 0.24], [1.25, 0.5], [1.3, 0.44]] });
   return out;
-}
-
-/** زوايا السور التي يتغير عندها اتجاهه / Wall corners where its direction turns */
-function turningCorners(edges: string[]): string[] {
-  const dirs = new Map<string, Set<string>>();
-  for (const e of edges) {
-    for (const [x, z] of edgeCorners(e)) {
-      const k = tileKey(x, z);
-      dirs.set(k, (dirs.get(k) ?? new Set()).add(e[0]));
-    }
-  }
-  return [...dirs].filter(([, d]) => d.size > 1).map(([k]) => k).sort();
 }

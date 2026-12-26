@@ -199,7 +199,7 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     setGate: (open, wicket) => villageWall.setGate(open, wicket),
     setShops: (open) => models.setShops(open),
   });
-  const people = new People(game.scene, world, game.maxPeople, game.shadows, cityDay, { headingOf: (uid) => models.headingOf(uid), lookouts: (x, z) => villageWall.lookouts(x, z) });
+  const people = new People(game.scene, world, game.maxPeople, game.shadows, cityDay, { headingOf: (uid) => models.headingOf(uid), lookouts: (x, z) => villageWall.lookouts(x, z), corners: () => villageWall.cornerTops });
   const animals = new Animals(game.scene, world, game.library, game.shadows, cityDay, (plan, where) => people.onRoute(plan, where));
   const carts = new Carts(game.scene, world, game.library, game.shadows, roadLayout, cityDay);
   // أصوات المدينة الخافتة تتبع ما يظهر قرب الكاميرا / The city's quiet sounds follow what appears near the camera

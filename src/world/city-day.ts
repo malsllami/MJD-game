@@ -6,10 +6,13 @@ import { clearingTrips, commutes, cornersOf, gatheringPlace, roadLinks, roadRout
 import { dayHours, DayRoster, gateAt, marketOpenAt, pacePerHour, planDay, whereIs, type CaravanRoute, type DayHours, type DayPlan, type GateState } from '../core/day-cycle';
 import { connectedRoads, staffingAt, tileKey } from '../core/economy';
 import { allMarketTrips, cityGate, gatePoint, isClear, otherGates, outwardOf, specialtyOf, stallSites, WAITING, type Obstacles, type Opening, type Spot, type StallSite } from '../core/gate-plan';
+import { CROSSING, patrolAt, patrolsOf, type Patrol } from '../core/garrison';
 import { enclosedTiles } from '../core/outskirts';
 import { flockTrips, pasturesFor, pastureTiles, SHEPHERD } from '../core/pasture';
 import type { GameDefinitions, GameState, World } from '../core/types';
 import { GateMarket } from './gate-market';
+import { WICKET_ALONG } from './village-wall';
+import { TILE_METRES } from '../assets/village-kit';
 
 /** سرعة المشي وسرعة العربات بالمربعات في الثانية / Walking and cart speeds in tiles per second */
 export const WALK_SPEED = 0.32;
@@ -49,6 +52,11 @@ export class CityDay {
   /** بوابة المدينة، أو null بلا بوابة رئيسية / The city's gate, or null without a main gate */
   gate: CityGate | null = null;
   caravan: CaravanWay | null = null;
+  /** كل البوابات الرئيسية، وبوابة المدينة أولها / Every main gate, the city's gate first */
+  gates: CityGate[] = [];
+  private patrols: Patrol[] = [];
+  /** مربعات المباني والماء / Building and water tiles */
+  private blocked: ReadonlySet<string> = new Set();
   /** الطرق داخل السور، يمشي عليها المارة والعربات / Roads inside the wall, for walkers and carts */
   streets = new Map<string, string[]>();
   /** زوايا الطرق عند أبواب البيوت والساحة / Road corners at homes' doors and the square */
@@ -88,6 +96,17 @@ export class CityDay {
     const up = this.roster.all.filter((p) => whereIs(p, hour).at !== 'home');
     const trading = (p: Commuter) => p.trade === 'vendor' || p.trade === 'visitor';
     return { workers: up.filter((p) => !trading(p)), traders: up.filter(trading) };
+  }
+
+  /** الدوريات الجائلة الآن وبُعد كل منها على مسارها / The patrols out now, each with how far along its way it is */
+  get patrolling(): { patrol: Patrol; d: number }[] {
+    const { hour } = this;
+    return this.patrols.flatMap((patrol) => { const d = patrolAt(patrol, hour, this.walkPace); return d === null ? [] : [{ patrol, d }]; });
+  }
+
+  /** بُعد دورية على مسارها الآن، أو null / How far along its way a patrol is now, or null */
+  progressOf(patrol: Patrol): number | null {
+    return patrolAt(patrol, this.hour, this.walkPace);
   }
 
   /** راعي كل حظيرة وقطيعها، بمعرف الحظيرة / Each barn's shepherd leading its flock, by the barn's id */
@@ -138,7 +157,9 @@ export class CityDay {
       ];
     }
     const { settlement } = state;
-    this.gate = opening && { opening, at: (along, out) => gatePoint(opening, settlement, along, out) };
+    this.gates = [...(opening ? [opening] : []), ...others].map((o) => ({ opening: o, at: (along, out) => gatePoint(o, settlement, along, out) }));
+    this.gate = opening && this.gates[0];
+    this.blocked = obstacles.tiles;
     for (const s of this.stalls) s.clear = isClear(s.site, obstacles);
     const rest = this.gate?.at(...WAITING);
     // المربط بمحاذاة الطريق / The hitching rail runs beside the road
@@ -174,6 +195,8 @@ export class CityDay {
     const trips = [...flocks, ...commutes(state, defs, now).filter((t) => !leading.has(t.id)), ...clearingTrips(state, defs, now), ...allMarketTrips(state, links, markets, state.population - employed)];
     this.roster.sync(trips.flatMap((t) => planDay(t, hours, this.walkPace) ?? []), this.hour);
     this.caravan = this.gate ? this.wayIn(state, links, now) : null;
+    const { seed } = this.world.settings;
+    this.patrols = patrolsOf(state, defs, { streets: this.streets, links, gates: this.gates.map((g) => g.opening), blocked: this.blocked, wicket: WICKET_ALONG / TILE_METRES, seed }, hours, this.walkPace, now);
   }
 
   /** طريق القافلة: من الخارج، فالمربط، فالبوابة، ثم إلى السوق المركزي أو الساحة / A caravan's way: from outside to the hitching rail, the gate, then the central market or the square */
@@ -194,7 +217,9 @@ export class CityDay {
     const { hour, hours } = this;
     this.state = gateAt(hour, hours, this.roster.lastIn);
     const late = this.roster.latecomers.size ? this.roster.all.some((p) => this.roster.latecomers.has(p.id) && whereIs(p, hour).at === 'wicket') : false;
-    this.stage.setGate(this.state.open, late ? 1 : 0);
+    // الدورية تعبر ليلًا من فتحة الحراسة / At night a patrol crosses by the wicket
+    const crossing = this.state.state === 'closed' && this.patrolling.some(({ patrol, d }) => patrol.crossings.some((c) => Math.abs(d - c) < CROSSING));
+    this.stage.setGate(this.state.open, late || crossing ? 1 : 0);
     this.stage.setShops(marketOpenAt(hour, hours));
     this.market.show(this.stalls.map((s, i) => ({ ...s, open: marketOpenAt(hour, hours, i) })), this.waiting);
   }

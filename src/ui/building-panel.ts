@@ -14,6 +14,7 @@ import { canalNetwork, irrigationFactor, isIrrigated } from '../core/irrigation'
 import { buildingUpgradeCost, checkBuildingUpgrade, upgradeRequirements } from '../core/progression';
 import type { BuildingDef, PlacedBuilding } from '../core/types';
 import { armyFood, armySize, checkRecruit } from '../core/army';
+import { postingOf, postsIn } from '../core/garrison';
 import { checkTraining, isPublicHome, trainingSeconds } from '../core/training';
 import { formatDuration, formatNumber, parseNumber } from '../utils/format';
 import { esc } from '../utils/html';
@@ -357,6 +358,8 @@ export class BuildingPanel {
     const situation = { labourers: tradesNow(state, defs, now)[defs.world.publicTrade] ?? 0, beds, barracks: hasBarracks(state, defs, now) };
     const name = (id: string) => defs.resources.find((r) => r.id === id)?.name ?? id;
     const reasons = new Set<string>();
+    const posts = postsIn(state, defs, now);
+    const posting = postingOf(state, defs, posts.gates, posts.corners);
     const rows = defs.soldierTypes.map((t) => {
       const busy = (state.recruits ?? []).filter((r) => r.type === t.id && r.completesAt > now);
       const check = checkRecruit(defs, state, t.id, situation);
@@ -368,11 +371,12 @@ export class BuildingPanel {
       ];
     });
     const hungry = (state.hungryMinutes ?? 0) > 0 ? `<p class="panel-note warn">نفد غذاء الجنود، فتنزل رتبة جندي كل ${formatNumber(defs.world.demotionMinutes)} دقائق حتى يتوفر.</p>` : '';
+    const posted = armySize(state) ? `<p class="panel-note">حراس البوابات ${formatNumber(posting.guards)} من ${formatNumber(posting.guardsNeeded)} · رماة الأبراج ${formatNumber(posting.archers)} من ${formatNumber(posting.archersNeeded)} · دوريات من اثنين: ${formatNumber(posting.patrols)} · في الثكنة ${formatNumber(posting.reserve)}</p>` : '';
     const blocked = reasons.size ? `<p class="panel-note warn">${esc([...reasons].join('. '))}.</p>` : '';
     return `<dl class="stats">
         <div><dt>الجنود / الأسرّة</dt><dd>${formatNumber(armySize(state))} / ${formatNumber(beds.any + beds.guards)}</dd></div>
         <div><dt>غذاؤهم في الدقيقة</dt><dd>${formatNumber(Math.round(armyFood(state, defs) * 10) / 10)}</dd></div>
-      </dl>${hungry}${blocked}${table(['النوع', 'العدد', 'تجنيد'], rows)}
+      </dl>${hungry}${blocked}${table(['النوع', 'العدد', 'تجنيد'], rows)}${posted}
       <p class="panel-note">التجهيز يُدفع مرة واحدة بلا راتب. المجند عامل من المساكن العامة يترك المهن نهائيًا. العمال المتفرغون: ${formatNumber(situation.labourers)}.</p>`;
   }
 

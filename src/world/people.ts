@@ -9,7 +9,9 @@ import {
 } from '@babylonjs/core';
 import { styleOf } from '../assets/catalog';
 import { castWithin, whereIs, type Whereabouts } from '../core/day-cycle';
+import { postingOf, stretchAt, type Patrol, type Waypoint } from '../core/garrison';
 import { basket } from '../assets/oasis-shapes';
+import { bow, spear } from '../assets/soldier-gear';
 import { BUYER_AT, type Spot } from '../core/gate-plan';
 import type { GameDefinitions, GameState, World } from '../core/types';
 import { sampleHeight, tileCenter, worldHalfExtents } from '../core/world-gen';
@@ -94,12 +96,10 @@ const TRADE_ROLES: Record<string, Role> = { farmer: 'farmer', carpenter: 'woodcu
 /** أنماط يعمل أهلها داخل المربع لأنها مفتوحة؛ والبقية حول الجدران / Styles worked inside the tile since they are open; the rest around the walls */
 const OPEN_WORK = new Set(['field', 'quarry']);
 
-/** موضع حارس: بجانب البوابة خارجًا، أو عند المصراعين، أو داخلها ليلًا / A guard's post: beside the gate outside, at the leaves, or inside at night */
-interface Post {
-  side: number;
-  /** على برج البوابة / On the gate's tower */
-  tower: boolean;
-}
+/** موضع حارس أو رامٍ: عند بوابة أو على برجها، أو على برج زاوية / A guard's or archer's post: at a gate or on its tower, or on a corner tower */
+type Post = { gate: CityGate; side: number; tower: boolean } | { corner: number };
+/** سلاح يُعرف به الجندي؛ وبلا سلاح بوّاب من الأهالي قبل تجنيد الحراس / The arm a soldier is known by; without one, a townsman keeping the gate before guards are recruited */
+type Arm = 'spear' | 'bow';
 
 /** شخصية مطلوبة / A wanted character */
 interface Job {
@@ -109,6 +109,9 @@ interface Job {
   plan?: Commuter;
   area?: 'inside' | 'around' | 'lane' | 'exact';
   post?: Post;
+  arm?: Arm;
+  /** للمشاة: دوريتهم وجانبهم منها / Infantry: their patrol and their side of it */
+  beat?: { patrol: Patrol; side: number };
   /** للبنّاء: موقع السور وترتيبه في الفريق / Builder: the wall's site and their place in the crew */
   work?: { site: WallWork; slot: number };
 }
@@ -143,6 +146,7 @@ interface Actor {
   to: string;
   t: number;
   crate: TransformNode | null;
+  gear: AbstractMesh | null;
   /** في السوق: يحضر بضاعة أو يحمل ما اشتراه / At the market: fetching goods, or carrying what they bought */
   errand: 'none' | 'fetch' | 'bring';
 }
@@ -186,7 +190,7 @@ export class People {
     private readonly max: number,
     private readonly shadows: ShadowGenerator | null,
     private readonly day: CityDay,
-    private readonly site: { headingOf(uid: string): number; lookouts(x: number, z: number): Vector3[] },
+    private readonly site: { headingOf(uid: string): number; lookouts(x: number, z: number): Vector3[]; corners(): Vector3[] },
   ) {
     const looks = Object.keys(LOOKS) as Look[];
     void Promise.all([LoadAssetContainerAsync(ANIMATIONS, scene), LoadAssetContainerAsync(CRATE, scene), ...looks.map((l) => LoadAssetContainerAsync(`${PEOPLE}${l}.glb`, scene))])
@@ -238,7 +242,7 @@ export class People {
       .flatMap((site) => Array.from({ length: site.crew }, (_, slot) => ({ id: `build:${site.id}:${slot}`, role: 'builder' as const, work: { site, slot } })));
     this.heart = state.settlement;
     const { workers, traders } = day.crowd;
-    const guards: Job[] = day.gate ? [false, true].flatMap((tower) => [-1, 1].map((side) => ({ id: `guard:${tower ? 'tower' : 'gate'}:${side}`, role: 'guard' as const, post: { side, tower } }))) : [];
+    const guards = this.garrison(state, defs, focus);
     const corners = [...day.streets.keys()].filter((k) => {
       const [x, z] = k.split(',').map(Number);
       return day.streets.get(k)!.length && Math.hypot(x - focus.x, z - focus.z) <= VIEW_TILES;
@@ -271,6 +275,27 @@ export class People {
       if (!actor) break;
       this.assign(actor, job, corners);
     }
+  }
+
+  /** الجنود الفعليون قرب الكاميرا: الحراس فالرماة فالدوريات / The real soldiers near the camera: guards, archers, then patrols */
+  private garrison(state: GameState, defs: GameDefinitions, focus: Spot): Job[] {
+    const { day } = this;
+    const near = (p: Spot) => Math.hypot(p.x - focus.x, p.z - focus.z) <= VIEW_TILES;
+    const corners = this.site.corners();
+    const posting = postingOf(state, defs, day.gates.length, corners.length);
+    const places = (tower: boolean) => day.gates.flatMap((gate, g) => [-1, 1].map((side) => ({ id: `guard:${tower ? 'tower' : 'gate'}:${g}:${side}`, role: 'guard' as const, post: { gate, side, tower } })));
+    // قبل تجنيد أول حارس يفتح البوابة رجلان من الأهالي / Before the first guard is recruited two townsmen open the gate
+    const keepers: Job[] = posting.guards ? places(false).slice(0, posting.guards).map((j) => ({ ...j, arm: 'spear' })) : places(false).slice(0, 2);
+    const archers: Job[] = [...places(true), ...corners.map((_, corner) => ({ id: `guard:corner:${corner}`, role: 'guard' as const, post: { corner } }))].slice(0, posting.archers).map((j) => ({ ...j, arm: 'bow' }));
+    const patrols: Job[] = day.patrolling.filter(({ patrol, d }) => near(stretchAt(patrol, d).from)).flatMap(({ patrol }) => [-1, 1].map((side) => ({ id: `${patrol.id}:${side}`, role: 'guard' as const, arm: 'spear' as const, beat: { patrol, side } })));
+    const { halfX, halfZ } = worldHalfExtents(this.world);
+    const { tileSize } = this.world.settings;
+    const posted = [...keepers, ...archers].filter(({ post }) => {
+      if (!post) return false;
+      if ('gate' in post) return near(post.gate.opening);
+      return near({ x: (corners[post.corner].x + halfX) / tileSize, z: (corners[post.corner].z + halfZ) / tileSize });
+    });
+    return [...posted, ...patrols];
   }
 
   /** أين يعمل صاحب الخطة حول مبناه / Where around the building a worker works */
@@ -318,7 +343,7 @@ export class People {
     const hair = Math.floor(Math.random() * HAIR_COLORS.length);
     for (const m of meshes) if (m.material?.name.startsWith('M_Hair')) m.material = this.hairMaterial(m.material as PBRMaterial, hair);
     const actor: Actor = {
-      look, root, eyes: meshes.filter((m) => /eye|brow/i.test(m.material?.name ?? '')), hair: meshes.filter((m) => /hair/i.test(m.material?.name ?? '')), groups: new Map(), bones, rest, playing: '', shown: true, lag: 0, job: null, spot: Vector3.Zero(), next: null, timer: 0, from: '', to: '', t: 0, crate: null, settled: false, working: false, leaving: false, errand: 'none',
+      look, root, eyes: meshes.filter((m) => /eye|brow/i.test(m.material?.name ?? '')), hair: meshes.filter((m) => /hair/i.test(m.material?.name ?? '')), groups: new Map(), bones, rest, playing: '', shown: true, lag: 0, job: null, spot: Vector3.Zero(), next: null, timer: 0, from: '', to: '', t: 0, crate: null, gear: null, settled: false, working: false, leaving: false, errand: 'none',
     };
     root.setEnabled(false);
     this.actors.push(actor);
@@ -364,12 +389,23 @@ export class People {
     actor.crate = crate;
   }
 
+  /** رمح في اليد أو قوس على الظهر / A spear in hand or a bow on the back */
+  private equip(actor: Actor, arm: Arm): void {
+    const gear = shapeMesh(this.scene, `shapes:${arm}`, arm === 'bow' ? bow() : spear());
+    gear.parent = actor.root;
+    gear.isPickable = false;
+    this.shadows?.addShadowCaster(gear);
+    actor.gear = gear;
+  }
+
   private release(actor: Actor): void {
     actor.job = null;
     actor.leaving = false;
     actor.root.setEnabled(false);
     actor.crate?.dispose();
     actor.crate = null;
+    actor.gear?.dispose();
+    actor.gear = null;
     this.play(actor, '');
   }
 
@@ -379,6 +415,7 @@ export class People {
     actor.working = false;
     actor.next = null;
     actor.errand = 'none';
+    if (job.arm) this.equip(actor, job.arm);
     if (job.role === 'walker') {
       actor.from = corners[Math.floor(Math.random() * corners.length)];
       actor.to = this.pickCorner(actor.from, null);
@@ -539,6 +576,7 @@ export class People {
       actor.lag = 0;
       if (job.role === 'walker') this.stroll(actor, dt);
       else if (job.post) this.guard(actor, job.post, dt);
+      else if (job.beat) this.patrol(actor, job.beat, dt);
       else if (job.work) this.construct(actor, job, job.work, dt);
       else if (job.plan && where) this.commute(actor, job, job.plan, where, dt);
     }
@@ -561,22 +599,19 @@ export class People {
   }
 
   /** الحارس عند البوابة: خارجها وهي مفتوحة، وعند المصراعين وهما يتحركان، وداخلها وهي مغلقة / A gate guard: outside while it is open, at the leaves while they move, inside while it is shut */
-  private guard(actor: Actor, { side, tower }: Post, dt: number): void {
+  private guard(actor: Actor, post: Post, dt: number): void {
     const { day } = this;
-    if (!day.gate) return;
-    const outward = this.outward(day.gate);
-    if (tower) {
-      const top = this.site.lookouts(day.gate.opening.x, day.gate.opening.z)[side < 0 ? 0 : 1];
-      if (!top) return this.release(actor);
-      actor.root.position.copyFrom(top);
-      actor.root.rotation.y = Math.atan2(outward.x, outward.z);
-      actor.settled = true;
-      return this.play(actor, STAND);
+    if ('corner' in post) {
+      const top = this.site.corners()[post.corner];
+      return this.watch(actor, top, top?.subtract(this.ground(this.heart)));
     }
+    const { gate, side, tower } = post;
+    const outward = this.outward(gate);
+    if (tower) return this.watch(actor, this.site.lookouts(gate.opening.x, gate.opening.z)[side < 0 ? 0 : 1], outward);
     const { state, open } = day.gateState;
     const push = pusherAt(open);
     const [along, out] = state === 'open' && open >= 1 ? [0.5, 0.46] : state === 'closed' ? [0.4, -0.3] : [push.along / TILE_METRES, push.out / TILE_METRES];
-    const walking = this.follow(actor, this.ground(day.gate.at(side * along, out)), dt);
+    const walking = this.follow(actor, this.ground(gate.at(side * along, out)), dt);
     // كل حارس يدفع مصراعه خطوة خطوة ما دام يتحرك / Each guard pushes their leaf step by step while it moves
     if (open > 0 && open < 1) {
       actor.root.rotation.y = Math.atan2(outward.x, outward.z);
@@ -586,6 +621,27 @@ export class People {
       actor.root.rotation.y = Math.atan2(outward.x, outward.z);
       this.play(actor, STAND);
     }
+  }
+
+  /** رامٍ على سطح برج يراقب الخارج / An archer on a tower's roof watching outward */
+  private watch(actor: Actor, top: Vector3 | undefined, facing: Vector3): void {
+    if (!top) return this.release(actor);
+    actor.root.position.copyFrom(top);
+    actor.root.rotation.y = Math.atan2(facing.x, facing.z);
+    actor.settled = true;
+    this.play(actor, STAND);
+  }
+
+  /** جنديان جنبًا إلى جنب على مسار دوريتهما / Two soldiers side by side along their patrol's way */
+  private patrol(actor: Actor, { patrol, side }: NonNullable<Job['beat']>, dt: number): void {
+    const d = this.day.progressOf(patrol);
+    if (d === null) return this.release(actor);
+    const { from, to, t } = stretchAt(patrol, d);
+    const shown = (p: Waypoint) => (p.road ? this.corner(`${p.x},${p.z}`) : this.ground(p));
+    const { at, dir } = this.roadside(shown(from), shown(to), t);
+    const across = new Vector3(dir.z, 0, -dir.x).normalize().scale(side * ABREAST * this.world.settings.tileSize);
+    this.follow(actor, at.add(across), dt, dir);
+    this.play(actor, WALK);
   }
 
   private outward(gate: CityGate): Vector3 {
@@ -792,6 +848,9 @@ export class People {
 const BUILDER_GAP = 0.45;
 const BUILDER_OFF = 0.16;
 const BUILDER_PACE = 2.2;
+
+/** نصف ما بين جنديي الدورية بالمربعات / Half the space between a patrol's two soldiers, in tiles */
+const ABREAST = 0.05;
 
 /** ميل البائع إلى إحضار بضاعة بعد كل مساومة، وبُعد مخزونه خلفه، وتفرق الزوار أمام الكشك بالمربعات / How often a vendor fetches goods after haggling, how far behind the stock lies, and how visitors spread before a stall, in tiles */
 const FETCHING = 0.45;
