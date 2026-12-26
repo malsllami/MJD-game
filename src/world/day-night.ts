@@ -5,17 +5,26 @@ import { Color3, Vector3, type Mesh, type Scene } from '@babylonjs/core';
 import { HORIZON, type Environment } from './environment';
 import { applyWaterNight } from './water';
 
-const NIGHT_SKY = new Color3(0.07, 0.1, 0.17);
+const NIGHT_SKY = new Color3(0.2, 0.27, 0.42);
 const DUSK_SKY = new Color3(0.86, 0.56, 0.4);
 const NOON_SUN = new Color3(1, 0.93, 0.8);
 const LOW_SUN = new Color3(1, 0.6, 0.32);
 const DAY_AMBIENT = new Color3(0.92, 0.92, 0.96);
-/** ضوء القمر: أزرق خافت يكشف شكل الأرض ليلًا / Moonlight: a faint blue that keeps the land readable at night */
-const NIGHT_AMBIENT = new Color3(0.5, 0.6, 0.86);
+/** ضوء الليل: أزرق هادئ أخفت من النهار بدرجة واحدة، فيبقى كل شيء واضحًا / Night light: a calm blue one step dimmer than day, so everything stays clear */
+const NIGHT_AMBIENT = new Color3(0.68, 0.76, 0.98);
 const DUSK_AMBIENT = new Color3(1, 0.72, 0.52);
 /** لون الضوء المرتد من الأرض نهارًا وليلًا / Ground-bounce light by day and by night */
 const DAY_GROUND = new Color3(0.5, 0.42, 0.32);
-const NIGHT_GROUND = new Color3(0.1, 0.12, 0.2);
+const NIGHT_GROUND = new Color3(0.3, 0.32, 0.42);
+/** أقصى شدة للشمس والقمر، وارتفاع القمر الثابت، وما يصل الأرض من ضوئه / Peak sun and moon strength, the moon's fixed height, and how much of its light reaches the ground */
+const SUN_LIGHT = 0.95;
+const MOON_LIGHT = 0.8;
+const MOON_HEIGHT = 0.9;
+const MOON_REACH = 0.7;
+/** سطوع الأرض الكلي ليلًا وظهرًا، وأقل ضوء محيط / The ground's total brightness at night and at noon, and the least ambient light */
+const NIGHT_LEVEL = 0.95;
+const NOON_LEVEL = 1.37;
+const AMBIENT_LEAST = 0.5;
 
 const smoothstep = (a: number, b: number, x: number): number => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -119,8 +128,8 @@ export class DayNight {
 
     // الشمس: ترتفع وتنخفض، وتصفرّ ثم تبرتقل قرب الأفق / The sun rises and sets, turning orange near the horizon
     // الشفق ممتد حول الأفق كما في الواقع، فيبقى ضوء دافئ بعد الغروب بقليل / Twilight spans the horizon, leaving warm light just after sunset
-    const daylight = smoothstep(-0.2, 0.25, elevation);
-    const sunUp = smoothstep(-0.05, 0.12, elevation);
+    const daylight = smoothstep(-0.35, 0.3, elevation);
+    const sunUp = smoothstep(-0.05, 0.3, elevation);
     const dusk = Math.max(0, 1 - Math.abs(elevation) / 0.25) * smoothstep(-0.22, 0, elevation);
     const { sun, ambient, sky, glow } = this.env;
     sun.direction = position.scale(-1);
@@ -133,25 +142,28 @@ export class DayNight {
     sun.orthoBottom = -this.shadowHalf;
     sun.shadowMinZ = 1;
     sun.shadowMaxZ = reach * 2;
-    sun.intensity = 0.95 * sunUp;
+    sun.intensity = SUN_LIGHT * sunUp;
     sun.diffuse = Color3.Lerp(LOW_SUN, NOON_SUN, smoothstep(0.05, 0.45, elevation));
-    sun.setEnabled(sunUp > 0.001);
+    // الشمس والقمر مفعّلان دائمًا وتتغير الشدة وحدها: تفعيل ضوء أو إطفاؤه يعيد تجهيز كل المواد، فتختفي المدينة ثواني ولا يبقى إلا لون السماء
+    // Sun and moon stay enabled and only their strength changes: toggling a light rebuilds every material, hiding the city for seconds behind a bare sky
 
     // القمر: ضوء اتجاهي مائل يقابل الشمس، فتضيء وجوه الجبال المقابلة له وتظلم الأخرى؛ والإضاءة المحيطة تبقى خافتة
     // Moon: a low directional light opposite the sun, lighting the slopes that face it; ambient stays dim for a night mood
-    const night = 1 - smoothstep(-0.08, 0.1, elevation);
+    const night = 1 - smoothstep(-0.3, 0.15, elevation);
     const { moon } = this.env;
-    moon.direction = new Vector3(Math.cos(angle) * 0.9, -Math.max(0.45, -elevation), 0.55).normalize();
-    moon.intensity = 0.78 * night;
-    moon.setEnabled(night > 0.001);
-    // ليلًا يبقى ضوء محيط كافٍ لتمييز المباني وأسقفها / At night enough ambient light remains to tell buildings and roofs apart
-    ambient.intensity = 0.34 + 0.16 * daylight;
+    moon.direction = new Vector3(Math.cos(angle) * 0.9, -MOON_HEIGHT, 0.55).normalize();
+    moon.intensity = MOON_LIGHT * night;
+    // الضوء المحيط يعوّض ما ينقص من الشمس والقمر، فينزل السطوع بالتدريج من الظهر إلى الليل ولا يظلم الغروب أكثر من الليل
+    // Ambient makes up what sun and moon lack, so brightness falls steadily from noon to night and dusk is never darker than night
+    const level = NIGHT_LEVEL + (NOON_LEVEL - NIGHT_LEVEL) * smoothstep(-0.35, 0.8, elevation);
+    const direct = sun.intensity * Math.max(0, position.y) + moon.intensity * -moon.direction.y * MOON_REACH;
+    ambient.intensity = Math.max(AMBIENT_LEAST, level - direct);
     ambient.diffuse = Color3.Lerp(Color3.Lerp(NIGHT_AMBIENT, DAY_AMBIENT, daylight), DUSK_AMBIENT, dusk * 0.5);
     ambient.groundColor = Color3.Lerp(NIGHT_GROUND, DAY_GROUND, daylight);
 
     // السماء والضباب: نهار ← لون الغروب قرب الأفق ← ليل / Sky and fog: day → dusk tint near the horizon → night
     sky.sunPosition = position.scale(100);
-    sky.luminance = 0.15 + 0.85 * daylight;
+    sky.luminance = 0.3 + 0.7 * daylight;
     const horizon = Color3.Lerp(Color3.Lerp(NIGHT_SKY, HORIZON, daylight), DUSK_SKY, dusk * 0.55);
     const scene = sun.getScene();
     scene.fogColor = horizon;

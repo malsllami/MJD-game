@@ -182,17 +182,26 @@ export const STALL_PACKED: Shape[] = [{ kind: 'turned', x: -1, y: 0.92, z: 0.5, 
 
 /** نهارًا: مظلة سعف وبضاعة الكشك أمامه وعلى طاولته / By day: a thatch shade with the stall's goods before it and on its table */
 export function stallOpen(kind: StallKind): Shape[] {
-  const shade: Shape = { kind: 'block', x: 0, y: 2, z: 0, w: 3.1, h: 0.18, d: 2.4, round: 0.25, tilt: 0.09, color: THATCH, surface: 'thatch' };
+  const { goods, cloth } = stallLook(kind);
+  // سعف في الخلف وقماش مخطط بلون النوع في الأمام، فيُعرف الكشك من بعيد / Thatch behind and striped cloth in the kind's colour in front, so a stall reads from afar
+  return [
+    { kind: 'block', x: 0, y: 2.02, z: -0.35, w: 3.1, h: 0.18, d: 1.7, round: 0.25, tilt: 0.09, color: THATCH, surface: 'thatch' },
+    { kind: 'cloth', x: 0, y: 2.16, z: 1, w: 3.2, d: 1.5, drop: 0.4, sag: 0.08, color: cloth, stripe: CREAM },
+    ...goods,
+  ];
+}
+
+function stallLook(kind: StallKind): { goods: Shape[]; cloth: Rgb } {
   const row = [-0.7, 0, 0.7];
   switch (kind) {
     case 'crops':
-      return [shade, ...row.flatMap((x, i) => basket(x, 0.55, [LEAF, RED, GOLD][i], 0.8, 0.72)), ...basket(-1, 1.35, WHEAT), ...basket(0.2, 1.45, LEAF, 0.9), tuft(1, 1.3, 0.7, 0.3, 9, LEAF)];
+      return { cloth: TEAL, goods: [...row.flatMap((x, i) => basket(x, 0.55, [LEAF, RED, GOLD][i], 0.8, 0.72)), ...basket(-1, 1.35, WHEAT), ...basket(0.2, 1.45, LEAF, 0.9), tuft(1, 1.3, 0.7, 0.3, 9, LEAF)] };
     case 'dates':
-      return [shade, ...row.flatMap((x) => basket(x, 0.55, DATES, 0.85, 0.72)), ...basket(-0.9, 1.4, [0.62, 0.36, 0.14], 1.05), ...basket(0.1, 1.5, DATES, 0.95), jar(1.1, 1.3, 0.9), jar(1.5, 0.9, 0.7)];
+      return { cloth: RED, goods: [...row.flatMap((x) => basket(x, 0.55, DATES, 0.85, 0.72)), ...basket(-0.9, 1.4, [0.62, 0.36, 0.14], 1.05), ...basket(0.1, 1.5, DATES, 0.95), jar(1.1, 1.3, 0.9), jar(1.5, 0.9, 0.7)] };
     case 'animal':
-      return [shade, jar(-0.7, 0.55, 0.6, 0.72), jar(-0.2, 0.55, 0.5, 0.72), ...[0.4, 0.85].map((x): Shape => ({ kind: 'block', x, y: 0.72, z: 0.55, w: 0.4, h: 0.26, d: 0.5, round: 0.12, color: CREAM })), ...[-0.8, 0.1].map((x, i): Shape => ({ kind: 'block', x, y: 0.02, z: 1.45, w: 0.85, h: 0.07, d: 0.7, yaw: i * 0.3, round: 0.2, color: i ? CREAM : [0.45, 0.3, 0.2] })), jar(1.2, 1.35, 1)];
+      return { cloth: GOLD, goods: [jar(-0.7, 0.55, 0.6, 0.72), jar(-0.2, 0.55, 0.5, 0.72), ...[0.4, 0.85].map((x): Shape => ({ kind: 'block', x, y: 0.72, z: 0.55, w: 0.4, h: 0.26, d: 0.5, round: 0.12, color: CREAM })), ...[-0.8, 0.1].map((x, i): Shape => ({ kind: 'block', x, y: 0.02, z: 1.45, w: 0.85, h: 0.07, d: 0.7, yaw: i * 0.3, round: 0.2, color: i ? CREAM : [0.45, 0.3, 0.2] })), jar(1.2, 1.35, 1)] };
     default:
-      return [shade, ...[-0.7, -0.25, 0.2].map((x, i): Shape => ({ kind: 'block', x, y: 0.72, z: 0.55, w: 0.1, h: 0.07, d: 0.6, yaw: i * 0.2 - 0.2, color: i % 2 ? WOOD : IRON })), { kind: 'block', x: 0.75, y: 0.72, z: 0.55, w: 0.5, h: 0.2, d: 0.35, color: IRON }, crate(-1, 1.35, 0.65), crate(-0.3, 1.45, 0.5), ...[0.6, 0.85, 1.1].map((x): Shape => ({ kind: 'block', x, y: 0, z: 1.2, w: 0.08, h: 1.3, d: 0.08, tilt: -0.25, color: WOOD, surface: 'wood' }))];
+      return { cloth: [0.24, 0.32, 0.55], goods: [...[-0.7, -0.25, 0.2].map((x, i): Shape => ({ kind: 'block', x, y: 0.72, z: 0.55, w: 0.1, h: 0.07, d: 0.6, yaw: i * 0.2 - 0.2, color: i % 2 ? WOOD : IRON })), { kind: 'block', x: 0.75, y: 0.72, z: 0.55, w: 0.5, h: 0.2, d: 0.35, color: IRON }, crate(-1, 1.35, 0.65), crate(-0.3, 1.45, 0.5), ...[0.6, 0.85, 1.1].map((x): Shape => ({ kind: 'block', x, y: 0, z: 1.2, w: 0.08, h: 1.3, d: 0.08, tilt: -0.25, color: WOOD, surface: 'wood' }))] };
   }
 }
 

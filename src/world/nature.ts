@@ -16,7 +16,7 @@ import { scatter } from '../assets/oasis-shapes';
 import { createNoise } from '../core/noise';
 import { tileKey } from '../core/economy';
 import type { World } from '../core/types';
-import { shapeMesh } from './oasis-mesh';
+import { plantMaterial, shapeMesh } from './oasis-mesh';
 import { CellGrid, DETAILED, LIGHT, packCells, type Spot } from './plant-cells';
 import { edgeDistance, FLAT_EDGE_FOREST, sampleHeight, tileCenter } from '../core/world-gen';
 
@@ -197,6 +197,7 @@ export class Nature {
   /** نبات الواحة المرسوم بالكود، بمقاسه الحقيقي / An oasis plant drawn in code, at its true size */
   private plant(path: string): Mesh {
     const mesh = shapeMesh(this.library.scene, path, OASIS_NATURE[path.slice(path.lastIndexOf(':') + 1)]);
+    mesh.material = plantMaterial(this.library.scene);
     mesh.makeGeometryUnique();
     mesh.scaling.setAll(this.world.settings.tileSize / TILE_METRES);
     mesh.bakeCurrentTransformIntoVertices();

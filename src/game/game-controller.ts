@@ -45,7 +45,7 @@ import { TileSetOutline } from '../world/tile-set-outline';
 import { Carts } from '../world/carts';
 import { CityDay } from '../world/city-day';
 import { People } from '../world/people';
-import { gateOpenings, linesOf } from '../core/gate-plan';
+import { cityGate, gateOpenings, gatePaving, gateView, linesOf } from '../core/gate-plan';
 import { LightPools, type Pool } from '../world/light-pools';
 import { Smoke } from '../world/smoke';
 import { roadSide } from '../world/building-stance';
@@ -801,7 +801,7 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
 
   /** مداخل البوابات الرئيسية: مربعات خالية من النخيل على وجهيها، ودرب يعبرها / Main gate approaches: palm-free tiles on both faces and a track through */
   const gateApproaches = (state: GameState): GateApproaches => {
-    const gates = state.walls.filter((w) => byId.get(w.buildingId)?.model === 'gate').map((w) => w.edge).sort();
+    const gates = gateEdges(state).sort();
     const clear: string[] = [];
     const track: string[] = [];
     const arms: string[][] = [];
@@ -823,6 +823,8 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     return { clear, track, arms, corners };
   };
 
+  const gateEdges = (state: GameState): string[] => state.walls.filter((w) => byId.get(w.buildingId)?.model === 'gate').map((w) => w.edge);
+
   /** أكشاك البوابة حيث لا مبنى ولا ماء ولا طريق ولا قناة ولا سور؛ تُفحص عند تغيّر أي منها فقط / Gate stalls where there is no building, water, road, canal or wall; checked only when one of them changes */
   let marketPlaced = '';
   const placeMarket = (state: GameState, gates: GateApproaches): void => {
@@ -832,7 +834,7 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     if (signature === marketPlaced) return;
     marketPlaced = signature;
     const lines = linesOf(edges, (x, z) => roadLayout.shown(x, z));
-    cityDay.place(state, state.walls.filter((w) => byId.get(w.buildingId)?.model === 'gate').map((w) => w.edge), { tiles: new Set(tiles), lines });
+    cityDay.place(state, gateEdges(state), { tiles: new Set(tiles), lines });
   };
 
   /** الطرق حسب مرتبتها: شارع رئيسي من البوابة إلى الساحة، وشوارع مرصوفة، وأزقة / Roads by rank: a main street from the gate to the plaza, paved streets, and alleys */
@@ -845,7 +847,9 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     const paved = new Set(streets);
     const all = [...new Set([...state.roads.map((r) => r.edge), ...gates.track])];
     const plaza = tileKey(settlementTile.x, settlementTile.z - (state.settlement.radius ?? 0));
-    const avenue = new Set([...mainStreet(all, gates.corners, plaza), ...gates.track].filter((e) => !paved.has(e) && !around.has(e)));
+    // الشارع الرئيسي حجري متصل من ساحة البوابة إلى ساحة الحكم، وما وراء البوابة درب ترابي / The main street is stone all the way from the gate's square to the compound's; past the gate it is a dirt track
+    for (const e of mainStreet(all, gates.corners, plaza)) if (!paved.has(e) && !around.has(e)) streets.push(e), paved.add(e);
+    const avenue = new Set(gates.track.filter((e) => !paved.has(e) && !around.has(e)));
     return {
       streets,
       avenue: [...avenue],
@@ -890,12 +894,13 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     roadLayout.sync(state, new Set(state.walls.filter((w) => isRampart(byId.get(w.buildingId))).map((w) => w.edge)));
     const gates = gateApproaches(state);
     placeMarket(state, gates);
+    const mainGate = cityGate(gateEdges(state), state.settlement);
     const ring = planRing(state.roads.map((r) => r.edge), new Map(roadLayout.corners), new Set(state.buildings.map((b) => tileKey(b.x, b.z))), gates.corners);
     ringRoad.sync(ring);
     // مربع الطريق بين القرية والسور خالٍ من النخيل / The road tile between the village and the wall is free of palms
     const owned = new Set(state.territory);
     const verge = isWallSpaced(defs) ? [...wallReach(state.territory)].filter((k) => !owned.has(k)) : [];
-    for (const k of [...gates.clear, ...squareKeys, ...verge, ...cityDay.marketTiles]) cleared.add(k);
+    for (const k of [...gates.clear, ...squareKeys, ...verge, ...cityDay.marketTiles, ...(mainGate ? gateView(mainGate, state.settlement) : [])]) cleared.add(k);
     // صخور المكامن التي انتقلت خارج السور لا تبقى داخله، وأشجارها تبقى خضرة / Rocks of deposits moved outside the wall do not stay inside; their trees remain as greenery
     for (const d of world.deposits) if (d.resourceId !== 'wood' && state.movedDeposits?.includes(d.id)) for (const k of d.tiles) cleared.add(k);
     nature.hide(cleared);
@@ -917,7 +922,7 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
       falaj: [...falaj],
       streams: state.walls.filter((w) => model(w.buildingId) === 'stream').map((w) => w.edge),
       green: greenSpots(state),
-      paving: [...(compoundGround.paving ?? []), ...pavedForecourt(governmentLevelOf(defs, state)), ...stone.map((b) => ({ x0: b.x + 0.04, z0: b.z + 0.04, x1: b.x + 0.96, z1: b.z + 0.96 }))],
+      paving: [...(mainGate ? gatePaving(mainGate, state.settlement) : []), ...(compoundGround.paving ?? []), ...pavedForecourt(governmentLevelOf(defs, state)), ...stone.map((b) => ({ x0: b.x + 0.04, z0: b.z + 0.04, x1: b.x + 0.96, z1: b.z + 0.96 }))],
     });
     syncSettlement();
     // حالة كل مبنى تُحسب مرة لكل تحديث: للأضواء والدخان واللافتات / Each building's status is computed once per refresh: for lights, smoke and labels
@@ -1063,18 +1068,11 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
   });
 
   const start = game.tileAnchor(settlementTile);
-  game.camera.focus(start.x, start.z);
-  // زاوية الرؤية رأسية، فالشاشة العريضة القصيرة تحتاج كاميرا أقرب / The field of view is vertical, so a wide, short screen needs a closer camera
-  const mobileTiles = APP_CONFIG.camera.startRadiusTiles;
-  const landscape = window.matchMedia('(orientation: landscape)');
-  game.camera.camera.radius = (mobile.matches ? mobileTiles[landscape.matches ? 'landscape' : 'portrait'] : mobileTiles.desktop) * world.settings.tileSize;
-  // عند تدوير الجوال تتكيّف المسافة بنفس النسبة فيبقى التقريب الذي اختاره اللاعب / On rotating a phone the distance scales by the same ratio, keeping the player's zoom
-  landscape.addEventListener('change', () => {
-    if (!mobile.matches) return;
-    const ratio = landscape.matches ? mobileTiles.landscape / mobileTiles.portrait : mobileTiles.portrait / mobileTiles.landscape;
-    const cam = game.camera.camera;
-    cam.radius = Math.min(cam.upperRadiusLimit ?? Infinity, Math.max(cam.lowerRadiusLimit ?? 0, cam.radius * ratio));
-  });
+  // البداية تُظهر البوابة والسوق مع مجمع الحكم / The opening view shows the gate and its market with the compound
+  const entrance = cityGate(gateEdges(session.state), settlementTile);
+  const gateAt = entrance && game.tileAnchor(entrance);
+  game.camera.focus(gateAt ? (start.x + gateAt.x) / 2 : start.x, gateAt ? (start.z + gateAt.z) / 2 : start.z);
+  game.camera.camera.radius = APP_CONFIG.camera.startRadiusTiles * world.settings.tileSize;
   refresh(true);
   announceStart();
 

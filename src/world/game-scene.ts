@@ -120,8 +120,18 @@ export function createGameScene(canvas: HTMLCanvasElement, world: World, defs: G
   const tileOfMesh = new Map<AbstractMesh, Tile>();
   const camera = new StrategyCamera(scene, canvas, { halfX, halfZ }, { x: 0, z: 0 }, world.settings.tileSize);
   // الطبيعة تُرسم حسب ما تراه الكاميرا / Nature is drawn by what the camera sees
+  // الظلال تُحدَّث كل إطارين والكاميرا ثابتة، وكل إطار وهي تتحرك، ولا تُحدَّث بعد غياب الشمس
+  // Shadows refresh every other frame while the camera is still, every frame while it moves, and not at all once the sun is down
+  const shadowMap = env.shadows?.getShadowMap();
+  const seen = new Vector3();
   scene.onBeforeRenderObservable.add(() => {
     const { target, radius } = camera.camera;
+    if (shadowMap) {
+      const moving = !seen.equalsWithEpsilon(camera.camera.globalPosition, 1e-3);
+      seen.copyFrom(camera.camera.globalPosition);
+      const rate = env.sun.intensity <= 0 ? 0 : moving ? 1 : 2;
+      if (shadowMap.refreshRate !== rate) shadowMap.refreshRate = rate;
+    }
     nature.updateView(camera.camera);
     dayNight.setFocus(target.x, target.z, radius);
   });

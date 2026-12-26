@@ -26,6 +26,8 @@ const PAN_KEYS: Record<string, [number, number]> = {
 export class StrategyCamera {
   readonly camera: ArcRotateCamera;
   private readonly keys = new Set<string>();
+  /** الموضع الذي تنتقل إليه الكاميرا، أو null / Where the camera is gliding to, or null */
+  private glide: { radius: number; x: number; z: number } | null = null;
   /** منطقة اللعب التي يبقى مركز النظر داخلها، أو null فالعالم كله / The play area the look-at point stays within, or null for the whole world */
   private area: { minX: number; maxX: number; minZ: number; maxZ: number } | null = null;
 
@@ -34,10 +36,10 @@ export class StrategyCamera {
     canvas: HTMLCanvasElement,
     private readonly bounds: { halfX: number; halfZ: number },
     start: { x: number; z: number },
-    tileSize: number,
+    private readonly tileSize: number,
     private readonly cfg: CameraConfig = APP_CONFIG.camera,
   ) {
-    const cam = new ArcRotateCamera('camera', -Math.PI / 2, cfg.startBeta, cfg.startRadiusTiles.desktop * tileSize, new Vector3(start.x, 0, start.z), scene);
+    const cam = new ArcRotateCamera('camera', -Math.PI / 2, cfg.startBeta, cfg.startRadiusTiles * tileSize, new Vector3(start.x, 0, start.z), scene);
     // حدود آمنة: لا أقرب من مستوى الشارع، ولا أبعد من مدى الضباب أو من حد المربعات / Safe limits: no closer than street level, no farther than the fog or the tile cap
     cam.lowerRadiusLimit = cfg.minRadius;
     cam.upperRadiusLimit = Math.min(
@@ -60,6 +62,8 @@ export class StrategyCamera {
 
     window.addEventListener('keydown', (e) => this.onKey(e, true));
     window.addEventListener('keyup', (e) => this.onKey(e, false));
+    // أي تحكم مباشر يوقف الانتقال / Any direct control stops the glide
+    for (const type of ['pointerdown', 'wheel']) canvas.addEventListener(type, () => (this.glide = null), { passive: true });
     window.addEventListener('blur', () => this.keys.clear());
     scene.onBeforeRenderObservable.add(() => this.update(scene.getEngine().getDeltaTime() / 1000));
   }
@@ -69,9 +73,18 @@ export class StrategyCamera {
     this.camera.alpha += direction * this.cfg.rotateStep;
   }
 
-  /** تقريب (1) أو إبعاد (-1) بنسبة ثابتة / Zoom in (1) or out (-1) by a fixed ratio */
+  /**
+   * المستوى التالي للعرض: أقرب (1) أو أبعد (-1)؛ والأبعد يتوسط أرض الدولة كلها. العجلة والأصابع تبقى حرة بين المستويات
+   * The next view level: nearer (1) or farther (-1); the farthest centres on the whole nation. The wheel and pinch stay free between levels
+   */
   zoom(direction: 1 | -1): void {
-    this.camera.radius *= 1 - direction * this.cfg.zoomStep;
+    const levels = this.cfg.levelsTiles.map((t) => Math.min(t * this.tileSize, this.camera.upperRadiusLimit ?? Infinity));
+    const now = this.glide?.radius ?? this.camera.radius;
+    const next = direction > 0 ? levels.filter((r) => r < now * 0.97).at(-1) : levels.find((r) => r > now * 1.03);
+    if (next === undefined) return;
+    const whole = next === levels.at(-1) && this.area;
+    const { target } = this.camera;
+    this.glide = { radius: next, x: whole ? (whole.minX + whole.maxX) / 2 : target.x, z: whole ? (whole.minZ + whole.maxZ) / 2 : target.z };
   }
 
   /** حصر مركز النظر في منطقة (حدود الدولة) / Keep the look-at point within an area (the nation's borders) */
@@ -81,6 +94,7 @@ export class StrategyCamera {
 
   /** نقل مركز النظر إلى نقطة على الخريطة / Move the look-at point to a map position */
   focus(x: number, z: number): void {
+    this.glide = null;
     this.camera.target.x = x;
     this.camera.target.z = z;
     this.clamp();
@@ -95,7 +109,16 @@ export class StrategyCamera {
 
   /** تحريك بالمفاتيح نسبةً لاتجاه الكاميرا، ثم إبقاؤها داخل الحدود / Camera-relative key panning, then clamp */
   private update(dt: number): void {
+    if (this.glide) {
+      const { target } = this.camera;
+      const k = 1 - Math.exp(-dt * this.cfg.glideRate);
+      this.camera.radius += (this.glide.radius - this.camera.radius) * k;
+      target.x += (this.glide.x - target.x) * k;
+      target.z += (this.glide.z - target.z) * k;
+      if (Math.abs(this.glide.radius - this.camera.radius) < 0.05) this.glide = null;
+    }
     if (this.keys.size) {
+      this.glide = null;
       let fx = 0;
       let fz = 0;
       for (const k of this.keys) {

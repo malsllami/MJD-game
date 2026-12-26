@@ -34,16 +34,29 @@ export function shapeMesh(scene: Scene, name: string, shapes: readonly Shape[]):
   return mesh;
 }
 
+/** اسم الخامة المشتركة / The shared texture's name */
+const SURFACES = 'oasis-surfaces';
+
 /** المادة المشتركة لكل عمارة الواحة ونباتها؛ اللون من الرؤوس / The shared material of all oasis buildings and plants; colour comes from the vertices */
 export function oasisMaterial(scene: Scene): StandardMaterial {
-  const existing = scene.getMaterialByName('oasis') as StandardMaterial | null;
+  return sharedMaterial(scene, 'oasis', 6);
+}
+
+/** مادة النبات: الأشكال نفسها بأضواء أقل، لأن آلاف السعفات المتراكبة أثقل ما يُرسم / The plants' material: the same look with fewer lights, since thousands of overlapping fronds are the heaviest thing drawn */
+export function plantMaterial(scene: Scene): StandardMaterial {
+  return sharedMaterial(scene, 'oasis-plants', 3);
+}
+
+/** مادة واحدة لكل اسم، والخامة المرسومة مشتركة لأن نسخها ينتج خامة لا تجهز أبدًا / One material per name, sharing the drawn texture: a cloned one never becomes ready */
+function sharedMaterial(scene: Scene, name: string, lights: number): StandardMaterial {
+  const existing = scene.getMaterialByName(name) as StandardMaterial | null;
   if (existing) return existing;
-  const m = new StandardMaterial('oasis', scene);
-  m.diffuseTexture = surfaceTexture(scene);
+  const m = new StandardMaterial(name, scene);
+  m.diffuseTexture = scene.getTextureByName(SURFACES) ?? surfaceTexture(scene);
   m.specularColor = Color3.Black();
   // السعف والقماش يُريان من الجهتين / Fronds and cloth are seen from both sides
   m.backFaceCulling = false;
-  m.maxSimultaneousLights = 6;
+  m.maxSimultaneousLights = lights;
   return m;
 }
 
@@ -61,7 +74,7 @@ export function paneMaterial(scene: Scene, lit: boolean): StandardMaterial {
 
 /** خامة فاتحة محايدة من أربع خانات يلونها كل شكل بلونه / A light neutral four-cell texture that each shape tints */
 function surfaceTexture(scene: Scene): DynamicTexture {
-  const t = new DynamicTexture('oasis-surfaces', { width: CELL * 2, height: CELL * 2 }, scene, true);
+  const t = new DynamicTexture(SURFACES, { width: CELL * 2, height: CELL * 2 }, scene, true);
   const ctx = t.getContext() as CanvasRenderingContext2D;
   let step = 0;
   const next = () => scatter(++step);

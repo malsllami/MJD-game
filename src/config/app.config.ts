@@ -35,13 +35,10 @@ export const APP_CONFIG = {
     /** تقريب حتى مستوى الشارع / Zoom down to street level */
     minRadius: 11,
     maxRadiusFactor: 1.15,
-    /**
-     * بُعد الكاميرا عند البدء بعدد المربعات: قريبة حتى تملأ القرية الشاشة، وأقرب على الجوال بالعرض لأن زاوية الرؤية رأسية
-     * The starting camera distance in tiles: close so the village fills the screen, closer on a landscape phone since the field of view is vertical
-     */
-    startRadiusTiles: { desktop: 8, landscape: 4.5, portrait: 8.5 },
+    /** بُعد الكاميرا عند البدء بعدد المربعات: المستوى المتوسط الذي تظهر فيه البوابة والسوق مع مجمع الحكم / The starting camera distance in tiles: the middle level, showing the gate and market with the compound */
+    startRadiusTiles: 9,
     /** أبعد مسافة بعدد المربعات حتى لا تضيع القرية في الأفق / The farthest distance in tiles so the village never gets lost on the horizon */
-    maxRadiusTiles: 16,
+    maxRadiusTiles: 17,
     /**
      * أبعد مسافة للكاميرا كنسبة من مدى الضباب (1 ÷ كثافته)، حتى لا يبيضّ المشهد عند الإبعاد
      * Farthest camera distance as a share of the fog range (1 ÷ its density), so the scene never washes out white when zooming out
@@ -52,7 +49,10 @@ export const APP_CONFIG = {
     maxBeta: 1.16,
     keyPanSpeed: 0.9,
     rotateStep: Math.PI / 8,
-    zoomStep: 0.18,
+    /** مستويات العرض بالمربعات: قريب للمباني والسكان، ومتوسط للبوابة والسوق والشوارع، وبعيد للقرية كلها / View levels in tiles: near for buildings and people, middle for the gate, market and streets, far for the whole village */
+    levelsTiles: [4.5, 9, 15.5],
+    /** سرعة الانتقال بين المستويات / How fast the view moves between levels */
+    glideRate: 5,
   },
   selection: {
     clickTolerancePx: 6,

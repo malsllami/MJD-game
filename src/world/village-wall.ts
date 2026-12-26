@@ -7,7 +7,7 @@
 // small gate with a narrower opening and a lantern. Wall lengths are thin instances of one section, so drawing stays light
 
 import { Color3, Matrix, Mesh, MeshBuilder, PointLight, Quaternion, StandardMaterial, TransformNode, Vector3, type Scene, type ShadowGenerator } from '@babylonjs/core';
-import { banner, MUD, MUD_DARK, PLASTER, scatter, squareTower, STONE, triangleBand, WOOD, WOOD_DARK, type Manner, type Shape } from '../assets/oasis-shapes';
+import { GOLD, MUD, MUD_DARK, MUD_PALE, PLASTER, RED, scatter, squareTower, STONE, triangleBand, WOOD, WOOD_DARK, type Manner, type Shape } from '../assets/oasis-shapes';
 import { edgeCorners, isUnderConstruction, tileKey } from '../core/economy';
 import { gateOpenings, outwardOf, type Opening } from '../core/gate-plan';
 import type { BuildingDef, GameState, WallStyle, World } from '../core/types';
@@ -26,19 +26,22 @@ const STYLES: Record<WallStyle, { height: number; width: number; tower: number; 
 /** طول مقطع السور المتكرر بالمتر / The repeated wall section's length in metres */
 const SECTION = 2.2;
 /** نصف عرض فتحة البوابة الرئيسية والصغيرة بالمتر / Half the main and the small gate opening in metres */
-const GATE_HALF = 2.2;
+const GATE_HALF = 3.1;
+/** ضلع برج البوابة، وبروزه أمام السور بالمتر / A gate tower's side, and how far it stands out before the wall, in metres */
+const GATE_TOWER = 3.4;
+const GATE_FORWARD = 0.7;
 const SMALL_GATE_HALF = 1.2;
 /** الأبراج على الزوايا كل هذا العدد من الأضلاع على الأقل / Towers on corners at least this many edges apart */
 const TOWER_EVERY = 3;
 /** بعد فتحة الحراسة عن مركز البوابة، ونصف عرضها وارتفاعها بالمتر / The guards' wicket: its distance from the gate's centre, half width and height in metres */
-export const WICKET_ALONG = 1.15;
+export const WICKET_ALONG = 1.5;
 const WICKET_HALF = 0.42;
 const WICKET_HEIGHT = 1.8;
 /** لون اللهب وضوء المصباح ليلًا / The flame colour and the lamp light at night */
 const FIRE = new Color3(1, 0.52, 0.16);
 const LAMP = new Color3(1, 0.84, 0.5);
 /** زيادة ارتفاع أبراج البوابة الرئيسية والصغيرة عن السور بالمتر / How much taller the main and small gates stand than the wall, in metres */
-const GATE_RISE = 2.8;
+const GATE_RISE = 4.6;
 const SMALL_GATE_RISE = 0.7;
 /** عمق سطح البرج تحت حافته بالمتر / How deep a tower's roof lies below its rim, in metres */
 const TOWER_PARAPET = 0.6;
@@ -47,7 +50,7 @@ const UNEVEN = 0.09;
 /** نصف سماكة الضغط على السور بالمربعات / The tap's half thickness on a wall, in tiles */
 const TAP_HALF = 0.1;
 /** مدى ضوء البوابة بالمربعات / The gate light's reach in tiles */
-const GATE_LIGHT_TILES = 2.6;
+const GATE_LIGHT_TILES = 3.4;
 
 interface Segment {
   a: Vector3;
@@ -208,10 +211,13 @@ export class VillageWall {
   private drawGate(style: WallStyle, opening: Opening, outward: number): void {
     const m = this.metre;
     const p = this.point(opening.x, opening.z);
-    const turn = Quaternion.FromEulerAngles(0, opening.horizontal ? 0 : Math.PI / 2, 0);
+    const angle = opening.horizontal ? 0 : Math.PI / 2;
+    const turn = Quaternion.FromEulerAngles(0, angle, 0);
+    // واجهة الأبراج البارزة نحو الخارج دائمًا / The projecting towers always face outward
+    const face = Quaternion.FromEulerAngles(0, angle + (outward > 0 ? Math.PI : 0), 0);
     const scale = new Vector3(m, m, m);
     const kind = opening.main ? 'main' : 'small';
-    this.instances(shapeMesh(this.scene, `gate-${kind}-${style}`, gateShapes(style, opening.main)), null, [Matrix.Compose(scale, turn, p)]);
+    this.instances(shapeMesh(this.scene, `gate-${kind}-${style}`, gateShapes(style, opening.main)), null, [Matrix.Compose(scale, face, p)]);
     /** نقطة بالمتر من مركز البوابة / A point in metres from the gate's centre */
     const at = (along: number, up: number, out: number) => p.add((opening.horizontal ? new Vector3(along, up, out) : new Vector3(out, up, -along)).scale(m));
 
@@ -221,10 +227,10 @@ export class VillageWall {
       return;
     }
     this.hangLeaves(style, p, turn, outward);
-    this.towers.push({ x: opening.x, z: opening.z, tops: [-1, 1].map((s) => at(s * (GATE_HALF + 0.9), STYLES[style].height + GATE_RISE - TOWER_PARAPET, 0)) });
-    const flames = BRAZIERS.map(([x, z]) => Matrix.Compose(new Vector3(0.62 * m, 1.05 * m, 0.62 * m), Quaternion.Identity(), at(x, 1.75, z)));
+    this.towers.push({ x: opening.x, z: opening.z, tops: [-1, 1].map((s) => at(s * (GATE_HALF + GATE_TOWER / 2), STYLES[style].height + GATE_RISE - TOWER_PARAPET, outward * GATE_FORWARD)) });
+    const flames = BRAZIERS.map(([x, z]) => Matrix.Compose(new Vector3(0.62 * m, 1.05 * m, 0.62 * m), Quaternion.Identity(), at(x, 1.75, -outward * z)));
     this.instances(MeshBuilder.CreateCylinder('flame', { height: 1, diameterTop: 0, diameterBottom: 1, tessellation: 7 }, this.scene), this.material('flame'), flames, false);
-    const light = new PointLight('gate-light', at(0, 2.6, 0), this.scene);
+    const light = new PointLight('gate-light', at(0, 3, outward * 2.4), this.scene);
     light.diffuse = FIRE;
     light.specular = Color3.Black();
     light.range = GATE_LIGHT_TILES * this.world.settings.tileSize;
@@ -306,13 +312,22 @@ function sectionShapes(style: WallStyle): Shape[] {
   return out;
 }
 
-/** مواضع المواقد من مركز البوابة الرئيسية بالمتر / The braziers' places from the main gate's centre in metres */
-const BRAZIERS: [number, number][] = [[-GATE_HALF - 0.9, 1.9], [GATE_HALF + 0.9, 1.9], [-GATE_HALF - 0.9, -1.9], [GATE_HALF + 0.9, -1.9]];
+/** مواضع المواقد من مركز البوابة الرئيسية بالمتر، والسالب نحو الخارج / The braziers' places, negative being outward, from the main gate's centre in metres */
+const BRAZIERS: [number, number][] = [[-GATE_HALF - 1.7, 2], [GATE_HALF + 1.7, 2], [-GATE_HALF - 2.4, -3.3], [GATE_HALF + 2.4, -3.3]];
+
+/** برج بوابة بارز؛ والطيني بحافة جصية وشرفات على زواياه / A projecting gate tower; the mud one gets a plaster rim and corner horns */
+function gateTower(manner: Manner, side: number, tall: number): Shape[] {
+  const [x, z] = [side * (GATE_HALF + GATE_TOWER / 2), -GATE_FORWARD];
+  const out = squareTower(manner, x, z, GATE_TOWER, tall);
+  if (manner === 'najdi') return out;
+  const reach = GATE_TOWER * 0.37 - 0.18;
+  return [...out, ...[-1, 1].flatMap((a) => [-1, 1].map((b): Shape => ({ kind: 'block', x: x + a * reach, y: tall - 0.05, z: z + b * reach, w: 0.62, h: 0.62, d: 0.62, round: 0.16, batter: 0.12, color: PLASTER })))];
+}
 
 /** زاوية انفتاح المصراع / How far a leaf swings */
 const LEAF_SWING = Math.PI * 0.53;
 /** ارتفاع عارضة البوابة الرئيسية / The main gate's lintel height */
-const lintelOf = (style: WallStyle): number => Math.min(STYLES[style].height + GATE_RISE - 1.1, 3.4);
+const lintelOf = (style: WallStyle): number => Math.min(STYLES[style].height + GATE_RISE - 1.6, 4.7);
 
 /** مصراع من مفصله نحو dir: ألواح وعوارض؛ والأيمن مقطوع حول فتحة الحراسة / A leaf from its hinge toward dir: boards and battens; the right one is cut around the wicket */
 function leafShapes(dir: number, h: number): Shape[] {
@@ -330,18 +345,32 @@ function gateShapes(style: WallStyle, main: boolean): Shape[] {
   const { height, width, manner } = STYLES[style];
   const najdi = manner === 'najdi';
   const half = main ? GATE_HALF : SMALL_GATE_HALF;
-  const pier = main ? 2 : 0.95;
+  const pier = 0.95;
   const tall = height + (main ? GATE_RISE : SMALL_GATE_RISE);
-  const out: Shape[] = [-1, 1].flatMap((s) => (main ? squareTower(manner, s * (half + 0.9), 0, pier, tall) : [{ kind: 'block', x: s * (half + 0.35), y: 0, z: 0, w: pier, h: tall, d: width + 0.4, round: 0.2, batter: 0.06, color: MUD } as Shape]));
+  const out: Shape[] = [-1, 1].flatMap((s) => (main ? gateTower(manner, s, tall) : [{ kind: 'block', x: s * (half + 0.35), y: 0, z: 0, w: pier, h: tall, d: width + 0.4, round: 0.2, batter: 0.06, color: MUD } as Shape]));
   if (!main) return [...out, { kind: 'block', x: 0, y: tall - 0.5, z: 0, w: half * 2 + 0.4, h: 0.28, d: 0.36, color: WOOD, surface: 'wood' }];
   const lintel = lintelOf(style);
   if (najdi) {
-    out.push({ kind: 'block', x: 0, y: lintel, z: 0, w: half * 2 + 0.3, h: 1, d: 1.1, color: MUD }, ...triangleBand(0, lintel + 0.35, 0, half * 2, 1.12, 0.36));
-    for (let i = -3; i <= 3; i++) out.push({ kind: 'plate', outline: 'merlon', x: i * 0.62, y: lintel + 0.95, z: 0, w: 0.56, h: 0.6, d: 0.3, color: PLASTER });
+    out.push({ kind: 'block', x: 0, y: lintel, z: 0, w: half * 2 + 0.6, h: 1.2, d: 1.9, color: MUD }, ...triangleBand(0, lintel + 0.45, 0, half * 2, 1.94, 0.42));
+    for (let i = -4; i <= 4; i++) out.push({ kind: 'plate', outline: 'merlon', x: i * 0.68, y: lintel + 1.15, z: -0.7, w: 0.62, h: 0.75, d: 0.32, color: PLASTER });
   } else {
-    out.push({ kind: 'block', x: 0, y: lintel, z: 0, w: half * 2 + 1, h: 0.36, d: 0.5, color: WOOD, surface: 'wood' });
+    // ممر طيني فوق المدخل على جذوع ظاهرة / A mud walk over the entrance on exposed beams
+    out.push({ kind: 'block', x: 0, y: lintel, z: 0, w: half * 2 + 1, h: 0.34, d: 2, color: WOOD, surface: 'wood' }, { kind: 'block', x: 0, y: lintel + 0.32, z: 0, w: half * 2 + 0.6, h: 0.85, d: 1.7, round: 0.25, color: MUD_PALE });
+    for (let i = -3; i <= 3; i++) out.push({ kind: 'block', x: i * 0.85, y: lintel + 0.02, z: -1.1, w: 0.22, h: 0.22, d: 0.8, color: WOOD_DARK, surface: 'wood' });
   }
-  out.push(...banner(-half - 1.4, 1.15, 4.6), ...banner(half + 0.3, 1.15, 4.6));
+  // إطار جصي أبيض وراية كبيرة على وجه كل برج، فتُعرف البوابة من بعيد / A white plaster frame and a large hanging on each tower's face, so the gate reads from afar
+  const front = -GATE_FORWARD - GATE_TOWER / 2;
+  for (const s of [-1, 1]) {
+    const x = s * (half + GATE_TOWER / 2);
+    out.push(
+      { kind: 'block', x: s * (half + 0.12), y: 0, z: -0.98, w: 0.3, h: lintel, d: 0.16, color: PLASTER },
+      { kind: 'block', x, y: tall - 1.5, z: front - 0.02, w: 1.9, h: 0.14, d: 0.16, color: WOOD_DARK, surface: 'wood' },
+      { kind: 'block', x, y: tall - 4.3, z: front - 0.04, w: 1.5, h: 2.8, d: 0.07, color: RED },
+      { kind: 'block', x, y: tall - 3.9, z: front - 0.09, w: 0.16, h: 1.2, d: 0.06, color: GOLD },
+      ...[-1.6, -0.8, 0, 0.8, 1.6].map((roll): Shape => ({ kind: 'plate', outline: 'triangle', x, y: tall - 2.75, z: front - 0.1, roll, w: 0.26, h: 0.72, d: 0.06, color: GOLD })),
+    );
+  }
+  out.push({ kind: 'block', x: 0, y: lintel - 0.16, z: -0.98, w: half * 2 + 0.5, h: 0.3, d: 0.16, color: PLASTER });
   for (const [x, z] of BRAZIERS) out.push({ kind: 'turned', x, y: 0, z, sides: 9, color: STONE, surface: 'stone', profile: [[0, 0.36], [0.2, 0.26], [0.95, 0.24], [1.25, 0.5], [1.3, 0.44]] });
   return out;
 }

@@ -65,11 +65,11 @@ export interface StallSite extends Spot {
 }
 
 /** مواضع الأكشاك على جانبي المدخل: [على طول السور، نحو الخارج]؛ صف بين السور والطرق التي تتفرع خارجه، ثم متفرقة؛ وما وراءها يسارًا فسحة تجمع / Stall places on both sides of the entrance: [along the wall, outward]; a row between the wall and the roads branching outside it, then scattered ones; past them on the left is a gathering space */
-const PLACES: [number, number][] = [[0.68, 0.52], [-0.7, 0.52], [0.72, 1.5], [-1.45, 0.51], [1.42, 0.52], [-0.74, 1.56], [1.44, 1.56], [-0.7, 2.45]];
+const PLACES: [number, number][] = [[1.06, 0.51], [-1.06, 0.51], [0.84, 1.56], [-1.8, 0.51], [1.8, 0.51], [-0.86, 1.56], [1.66, 1.58], [-0.88, 2.5]];
 /** نقطة انتظار القوافل، ونصف عرض الكشك بالمربعات، وما يُترك بين وسطه ومحور الطريق / The caravans' waiting place, a stall's half width in tiles, and what is left between its middle and a road's axis */
-export const WAITING: [number, number] = [0.82, 2.4];
-const HALF = 0.2;
-const CLEARANCE = 0.42;
+export const WAITING: [number, number] = [0.88, 2.6];
+const HALF = 0.28;
+const CLEARANCE = 0.44;
 /** مقدار انحراف الكشك عن موضعه واتجاهه / How far a stall strays from its place and heading */
 const STRAY = 0.05;
 const TWIST = 0.35;
@@ -91,6 +91,33 @@ export function stallSites(seed: number, gate: Opening, centre: Spot): StallSite
 export interface Obstacles {
   tiles: ReadonlySet<string>;
   lines: readonly (readonly [Spot, Spot])[];
+}
+
+/** ساحة الاستقبال أمام البوابة وممرها الحجري: نصف العرض والعمق بالمربعات / The reception square before the gate and its stone lane: half width and depth in tiles */
+const SQUARE: [number, number] = [0.68, 1.4];
+const LANE: [number, number] = [0.3, 3.4];
+/** نصف عرض الفسحة الخالية من النخيل أمام البوابة وعمقها، وعمق ممر النظر إليها / Half width and depth of the palm-free ground before the gate, and the depth of the view to it */
+const OPEN: [number, number] = [3, 4];
+const VIEW_DEPTH = 9;
+
+/** مستطيل بين نقطتين / A rectangle between two points */
+const between = (a: Spot, b: Spot) => ({ x0: Math.min(a.x, b.x), z0: Math.min(a.z, b.z), x1: Math.max(a.x, b.x), z1: Math.max(a.z, b.z) });
+
+/** المرصوف بالحجر أمام البوابة / What is stone-paved before the gate */
+export const gatePaving = (gate: Opening, centre: Spot): { x0: number; z0: number; x1: number; z1: number }[] =>
+  [SQUARE, LANE].map(([half, depth]) => between(gatePoint(gate, centre, -half, -0.1), gatePoint(gate, centre, half, depth)));
+
+/** المربعات التي لا يقف فيها نخيل أمام واجهة البوابة / Tiles where no palm stands before the gate's face */
+export function gateView(gate: Opening, centre: Spot): string[] {
+  const tiles: string[] = [];
+  for (let out = 0; out < VIEW_DEPTH; out++) {
+    const half = out < OPEN[1] ? OPEN[0] : 1;
+    for (let along = -half; along < half; along++) {
+      const p = gatePoint(gate, centre, along + 0.5, out + 0.5);
+      tiles.push(tileKey(Math.floor(p.x), Math.floor(p.z)));
+    }
+  }
+  return tiles;
 }
 
 /** هل الموضع خالٍ من المباني والماء ومن كل طريق وقناة وسور / Is a place clear of buildings, water, and every road, canal and wall */

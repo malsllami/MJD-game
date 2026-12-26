@@ -549,7 +549,7 @@ export class People {
       return this.play(actor, STAND);
     }
     const { state, open } = day.gateState;
-    const [along, out] = state === 'open' && open >= 1 ? [0.36, 0.34] : state === 'closed' ? [0.34, -0.24] : [0.17, -0.17];
+    const [along, out] = state === 'open' && open >= 1 ? [0.45, 0.46] : state === 'closed' ? [0.4, -0.3] : [0.24, -0.2];
     if (this.follow(actor, this.ground(day.gate.at(side * along, out)), dt)) this.play(actor, WALK);
     else {
       actor.root.rotation.y = Math.atan2(outward.x, outward.z);

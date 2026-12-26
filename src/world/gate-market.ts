@@ -17,8 +17,17 @@ export interface StallState {
   open: boolean;
 }
 
+/** حجم الكشك قريبًا وبعيدًا، والمسافة التي يكبر بينها بالمربعات، ودرجات الحجم / A stall's size near and far, the camera distances it grows between in tiles, and the size steps */
+const NEAR_SIZE = 1.2;
+const FAR_SIZE = 1.65;
+const GROW_FROM = 6;
+const GROW_TO = 14;
+const SIZE_STEPS = 20;
+
 export class GateMarket {
   private signature = '';
+  /** حجم الأكشاك حسب بعد الكاميرا / The stalls' size by camera distance */
+  private size = NEAR_SIZE;
   /** مجسم كل شكل، يُنشأ مرة واحدة / Each shape's mesh, created once */
   private readonly meshes = new Map<string, Mesh>();
 
@@ -27,7 +36,7 @@ export class GateMarket {
   /** يضبط النسخ الظاهرة عند تغيّر حالة الأكشاك فقط / Sets the visible instances only when the stalls' state changes */
   show(stalls: readonly StallState[], waiting: StallSite | null): void {
     const key = (s: StallSite) => `${s.x.toFixed(3)},${s.z.toFixed(3)},${s.kind}`;
-    const signature = `${stalls.map((s) => `${key(s.site)}${Number(s.clear)}${Number(s.open)}`).join(';')}|${waiting ? key(waiting) : ''}`;
+    const signature = `${this.size}|${stalls.map((s) => `${key(s.site)}${Number(s.clear)}${Number(s.open)}`).join(';')}|${waiting ? key(waiting) : ''}`;
     if (signature === this.signature) return;
     this.signature = signature;
     const clear = stalls.filter((s) => s.clear);
@@ -35,6 +44,12 @@ export class GateMarket {
     this.draw('packed', STALL_PACKED, clear.filter((s) => !s.open).map((s) => s.site));
     STALL_KINDS.forEach((kind, i) => this.draw(kind, () => stallOpen(kind), clear.filter((s) => s.open && s.site.kind === i).map((s) => s.site)));
     this.draw('waiting', WAITING_PLACE, waiting ? [waiting] : []);
+  }
+
+  /** تكبر الأكشاك تدريجيًا كلما ابتعدت الكاميرا، فتبقى مميزة في المنظر البعيد / Stalls grow gradually as the camera pulls away, staying recognisable from afar */
+  setDistance(tiles: number): void {
+    const t = Math.min(1, Math.max(0, (tiles - GROW_FROM) / (GROW_TO - GROW_FROM)));
+    this.size = Math.round((NEAR_SIZE + (FAR_SIZE - NEAR_SIZE) * t) * SIZE_STEPS) / SIZE_STEPS;
   }
 
   private draw(name: string, shapes: Shape[] | (() => Shape[]), sites: StallSite[]): void {
@@ -52,7 +67,7 @@ export class GateMarket {
     }
     const { tileSize } = this.world.settings;
     const { halfX, halfZ } = worldHalfExtents(this.world);
-    const scale = new Vector3(1, 1, 1).scale(tileSize / TILE_METRES);
+    const scale = new Vector3(1, 1, 1).scale((tileSize / TILE_METRES) * this.size);
     const buffer = new Float32Array(sites.length * 16);
     sites.forEach((s, i) => {
       const [x, z] = [s.x * tileSize - halfX, s.z * tileSize - halfZ];

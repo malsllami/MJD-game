@@ -1,7 +1,7 @@
 // مسؤولية الملف: يوم المدينة في المشهد — يجمع ساعة اللعبة برحلات العمال والباعة والبوابة والسوقين والقوافل. عرض فقط: لا يكتب في حالة الدولة ولا يحفظ شيئًا
 // File responsibility: the city's day in the scene — joins the game hour with workers' and vendors' trips, the gate, both markets and the caravans. Display only: it never writes to the nation's state or saves anything
 
-import type { Scene, ShadowGenerator } from '@babylonjs/core';
+import { ArcRotateCamera, Vector3, type Scene, type ShadowGenerator } from '@babylonjs/core';
 import { clearingTrips, commutes, cornersOf, gatheringPlace, roadLinks, roadRoute, type Commute } from '../core/commute';
 import { dayHours, DayRoster, gateAt, marketOpenAt, pacePerHour, planDay, whereIs, type CaravanRoute, type DayHours, type DayPlan, type GateState } from '../core/day-cycle';
 import { connectedRoads, staffingAt, tileKey } from '../core/economy';
@@ -16,7 +16,7 @@ export const CART_SPEED = 0.22;
 /** ما يبقى من المارة ليلًا / The share of walkers left at night */
 const NIGHT_WALKERS = 0.25;
 /** بداية طريق القوافل خارج البوابة بالمربعات / Where the caravans' way begins outside the gate, in tiles */
-const CARAVAN_START = 6;
+const CARAVAN_START = 8;
 
 /** عامل أو بائع بخطة يومه ومساره / A worker or vendor with the day's plan and route */
 export type Commuter = Commute & DayPlan;
@@ -62,7 +62,11 @@ export class CityDay {
     this.walkPace = pacePerHour(WALK_SPEED, defs.world.dayLengthMinutes);
     this.cartPace = pacePerHour(CART_SPEED, defs.world.dayLengthMinutes);
     this.market = new GateMarket(scene, world, shadows);
-    scene.onBeforeRenderObservable.add(() => this.turn());
+    scene.onBeforeRenderObservable.add(() => {
+      const camera = scene.activeCamera;
+      if (camera) this.market.setDistance(Vector3.Distance(camera.globalPosition, camera instanceof ArcRotateCamera ? camera.target : Vector3.ZeroReadOnly) / world.settings.tileSize);
+      this.turn();
+    });
   }
 
   /** ساعة اللعبة من 0 إلى 24 / The game hour, 0 to 24 */
@@ -91,7 +95,7 @@ export class CityDay {
   /** مربعات الأكشاك الظاهرة، خالية من النخيل / The visible stalls' tiles, kept free of palms */
   get marketTiles(): string[] {
     const spots = [...this.stalls.filter((s) => s.clear).map((s) => s.site), ...(this.waiting ? [this.waiting] : [])];
-    return spots.flatMap(({ x, z }) => [-0.2, 0.2].flatMap((dx) => [-0.2, 0.2].map((dz) => tileKey(Math.floor(x + dx), Math.floor(z + dz)))));
+    return spots.flatMap(({ x, z }) => [-0.3, 0.3].flatMap((dx) => [-0.3, 0.3].map((dz) => tileKey(Math.floor(x + dx), Math.floor(z + dz)))));
   }
 
   /** ما حول البوابة عند تغيّر البناء: مواضع الأكشاك ثابتة، ويُعاد فحص ما يحجبها فقط / The gate's surroundings when anything built changes: stall places are fixed and only what blocks them is rechecked */
