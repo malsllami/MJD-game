@@ -697,7 +697,9 @@ export class People {
     actor.timer -= dt;
     if (actor.timer > 0) return;
     if (job.role === 'visitor') {
-      const stalls = this.day.openStalls;
+      // يتنقل بين أكشاك سوقه وحده / Moves only between their own market's stalls
+      const { tileSize } = this.world.settings;
+      const stalls = this.day.openStalls.filter((s) => Vector3.Distance(this.ground(s), actor.root.position) < MARKET_REACH * tileSize);
       const stall = stalls[Math.floor(Math.random() * stalls.length)];
       actor.errand = 'bring';
       if (stall) actor.next = this.ground({ x: stall.x + Math.sin(stall.yaw) * BUYER_AT + (Math.random() - 0.5) * CROWDING, z: stall.z + Math.cos(stall.yaw) * BUYER_AT + (Math.random() - 0.5) * CROWDING });
@@ -719,10 +721,15 @@ export class People {
 
   /** البائع يواجه ممر السوق، والزائر يواجه الكشك / A vendor faces the market lane, a visitor the stall */
   private stallFacing(job: Job, at: Vector3): Vector3 | undefined {
-    const gate = this.day.gate?.opening;
-    if (!gate) return undefined;
-    const middle = this.ground(gate);
-    const toLane = gate.horizontal ? new Vector3(middle.x - at.x, 0, 0) : new Vector3(0, 0, middle.z - at.z);
+    // واجهة أقرب كشك نحو ممر سوقه، عند أي بوابة / The nearest stall's front faces its market's lane, at whichever gate
+    let near: { yaw: number } | undefined;
+    let best = Infinity;
+    for (const s of this.day.openStalls) {
+      const far = Vector3.DistanceSquared(this.ground(s), at);
+      if (far < best) [best, near] = [far, s];
+    }
+    if (!near) return undefined;
+    const toLane = new Vector3(Math.sin(near.yaw), 0, Math.cos(near.yaw));
     return job.role === 'visitor' ? toLane.scale(-1) : toLane;
   }
 
@@ -790,6 +797,8 @@ const BUILDER_PACE = 2.2;
 const FETCHING = 0.45;
 const STOCK_BEHIND = 0.3;
 const CROWDING = 0.16;
+/** أبعد كشك يمشي إليه الزائر بالمربعات، فلا يغادر سوق بوابته / The farthest stall a visitor walks to, in tiles, so they stay in their gate's market */
+const MARKET_REACH = 6;
 /** لون التمر في السلة المحمولة / The dates' colour in a carried basket */
 const CARRIED_GOODS: [number, number, number] = [0.62, 0.34, 0.14];
 

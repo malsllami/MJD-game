@@ -80,14 +80,31 @@ const TWIST = 0.09;
 /** أنواع الأكشاك الأربعة / The four stall kinds */
 const KINDS = 4;
 
-/** مواضع الأكشاك من بذرة العالم والبوابة وحدهما، فلا تتغير بين تحديث وآخر / Stall places from the world's seed and the gate alone, so they never move between refreshes */
-export function stallSites(seed: number, gate: Opening, centre: Spot): StallSite[] {
-  return PLACES.map(([along, out], i) => {
+/** أكشاك السوق الصغير عند كل بوابة أخرى، وعمقه بالمربعات، وزواره / Stalls of the small market at every other gate, its depth in tiles, and its visitors */
+const SMALL_STALLS = 4;
+const SMALL_DEPTH = 3;
+const SMALL_VISITORS = 2;
+
+/** البوابات الرئيسية الأخرى، لكل منها سوق صغير / The other main gates, each with a small market */
+export function otherGates(gates: string[], centre: Spot): Opening[] {
+  const first = cityGate(gates, centre);
+  return gateOpenings([...gates].sort()).filter((o) => o.main && Number.isInteger(o.x) && Number.isInteger(o.z) && !(first && o.x === first.x && o.z === first.z && o.horizontal === first.horizontal));
+}
+
+/** تخصص السوق الصغير حسب جهته، ثابت لا يتغير: محاصيل جنوبًا، وتمور شرقًا، ومواشٍ غربًا، وأدوات شمالًا / A small market's specialty by its side, never changing: crops south, dates east, livestock west, tools north */
+export const specialtyOf = (gate: Opening, centre: Spot): number => (gate.horizontal ? (outwardOf(gate, centre) < 0 ? 0 : 3) : outwardOf(gate, centre) > 0 ? 1 : 2);
+
+/**
+ * مواضع الأكشاك من بذرة العالم والبوابة وحدهما، فلا تتغير بين تحديث وآخر؛ specialty سوق صغير بنوع واحد
+ * Stall places from the world's seed and the gate alone, so they never move between refreshes; specialty makes a small market of one kind
+ */
+export function stallSites(seed: number, gate: Opening, centre: Spot, specialty?: number): StallSite[] {
+  return PLACES.slice(0, specialty === undefined ? PLACES.length : SMALL_STALLS).map(([along, out], i) => {
     const stray = (n: number) => random(seed + gate.x * 31 + gate.z * 57 + i * 7 + n) * 2 - 1;
     const at = gatePoint(gate, centre, along + stray(1) * STRAY, out + stray(2) * STRAY);
     // واجهة الكشك نحو ممر البوابة / The stall faces the gate lane
     const lane = gatePoint(gate, centre, 0, out);
-    return { ...at, yaw: Math.atan2(lane.x - at.x, lane.z - at.z) + stray(3) * TWIST, kind: (i + (i >> 2)) % KINDS };
+    return { ...at, yaw: Math.atan2(lane.x - at.x, lane.z - at.z) + stray(3) * TWIST, kind: specialty ?? (i + (i >> 2)) % KINDS };
   });
 }
 
@@ -108,14 +125,14 @@ const VIEW_DEPTH = 9;
 const between = (a: Spot, b: Spot) => ({ x0: Math.min(a.x, b.x), z0: Math.min(a.z, b.z), x1: Math.max(a.x, b.x), z1: Math.max(a.z, b.z) });
 
 /** المرصوف بالحجر أمام البوابة / What is stone-paved before the gate */
-export const gatePaving = (gate: Opening, centre: Spot): { x0: number; z0: number; x1: number; z1: number }[] =>
-  [SQUARE, LANE].map(([half, depth]) => between(gatePoint(gate, centre, -half, -0.1), gatePoint(gate, centre, half, depth)));
+export const gatePaving = (gate: Opening, centre: Spot, small = false): { x0: number; z0: number; x1: number; z1: number }[] =>
+  [SQUARE, small ? [LANE[0], SMALL_DEPTH] : LANE].map(([half, depth]) => between(gatePoint(gate, centre, -half, -0.1), gatePoint(gate, centre, half, depth)));
 
 /** المربعات التي لا يقف فيها نخيل أمام واجهة البوابة / Tiles where no palm stands before the gate's face */
-export function gateView(gate: Opening, centre: Spot): string[] {
+export function gateView(gate: Opening, centre: Spot, small = false): string[] {
   const tiles: string[] = [];
-  for (let out = 0; out < VIEW_DEPTH; out++) {
-    const half = out < OPEN[1] ? OPEN[0] : 1;
+  for (let out = 0; out < (small ? SMALL_DEPTH : VIEW_DEPTH); out++) {
+    const half = small ? OPEN[0] - 1 : out < OPEN[1] ? OPEN[0] : 1;
     for (let along = -half; along < half; along++) {
       const p = gatePoint(gate, centre, along + 0.5, out + 0.5);
       tiles.push(tileKey(Math.floor(p.x), Math.floor(p.z)));
@@ -140,12 +157,18 @@ export const BUYER_AT = 0.29;
  * رحلات باعة الأكشاك الظاهرة ثم زوارها، ممن لا عمل لهم من السكان؛ من ساحة مجمع الحكم على الطريق إلى البوابة. بلا طريق لا رحلة
  * Trips of the visible stalls' vendors, then visitors, drawn from residents without work; from the compound's square along the road to the gate. No road, no trip
  */
-export function marketTrips(state: GameState, links: ReadonlyMap<string, string[]>, gate: Opening, stalls: readonly StallSite[], idle: number): Commute[] {
+export function marketTrips(state: GameState, links: ReadonlyMap<string, string[]>, gate: Opening, stalls: readonly StallSite[], idle: number, small = false): Commute[] {
+  const visitors = small ? SMALL_VISITORS : VISITORS;
+  const at = small ? `${gate.x},${gate.z}:` : '';
+  const centre = state.settlement;
   const home = gatheringPlace(state);
   const corner = tileKey(gate.x, gate.z);
-  const way = roadRoute(links, cornersOf(home), [], [corner]);
+  // الطريق المحفوظ قد ينتهي قبل البوابة بمربع، عند ممر السور / The saved road may end a tile short of the gate, at the wall's strip
+  const inner = gatePoint(gate, centre, 0, -1);
+  const short = roadRoute(links, cornersOf(home), [], [tileKey(inner.x, inner.z)]);
+  const way = roadRoute(links, cornersOf(home), [], [corner]) ?? (short && [...short, corner]);
   if (!way || !stalls.length) return [];
-  return Array.from({ length: Math.min(Math.max(0, Math.floor(idle)), stalls.length + VISITORS) }, (_, i): Commute => {
+  return Array.from({ length: Math.min(Math.max(0, Math.floor(idle)), stalls.length + visitors) }, (_, i): Commute => {
     const visitor = i >= stalls.length;
     const stall = stalls[i % stalls.length];
     // البائع خلف طاولته، والزائر أمامها / The vendor stands behind the table, the visitor before it
@@ -153,10 +176,16 @@ export function marketTrips(state: GameState, links: ReadonlyMap<string, string[
     const work = { x: stall.x + Math.sin(stall.yaw) * off, z: stall.z + Math.cos(stall.yaw) * off };
     const approach = Math.hypot(work.x - gate.x, work.z - gate.z);
     return {
-      id: `${visitor ? 'visitor' : 'vendor'}:${i}`, buildingUid: '', buildingId: '', trade: visitor ? 'visitor' : 'vendor', slot: visitor ? i - stalls.length : i,
+      id: `${visitor ? 'visitor' : 'vendor'}:${at}${i}`, buildingUid: '', buildingId: '', trade: visitor ? 'visitor' : 'vendor', slot: visitor ? i - stalls.length : i,
       outside: true, market: true, hauls: false, home, work: { x: work.x - 0.5, z: work.z - 0.5 }, store: home, ...roundTrip(way, way.length - 1, approach),
     };
   });
+}
+
+/** رحلات أسواق البوابات كلها من السكان بلا عمل: الباعة أولًا في كل سوق، ثم الزوار / Every gate market's trips from residents without work: vendors in each market first, then visitors */
+export function allMarketTrips(state: GameState, links: ReadonlyMap<string, string[]>, markets: readonly { gate: Opening; stalls: readonly StallSite[]; small: boolean }[], idle: number): Commute[] {
+  const all = markets.flatMap((m) => marketTrips(state, links, m.gate, m.stalls, Infinity, m.small));
+  return [...all.filter((t) => t.trade === 'vendor'), ...all.filter((t) => t.trade !== 'vendor')].slice(0, Math.max(0, Math.floor(idle)));
 }
 
 /** أضلاع الشبكة كقطع بين زاويتين / Grid edges as lines between two corners */

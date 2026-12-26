@@ -5,7 +5,7 @@ import { ArcRotateCamera, Vector3, type Scene, type ShadowGenerator } from '@bab
 import { clearingTrips, commutes, cornersOf, gatheringPlace, roadLinks, roadRoute, type Commute } from '../core/commute';
 import { dayHours, DayRoster, gateAt, marketOpenAt, pacePerHour, planDay, whereIs, type CaravanRoute, type DayHours, type DayPlan, type GateState } from '../core/day-cycle';
 import { connectedRoads, staffingAt, tileKey } from '../core/economy';
-import { cityGate, gatePoint, isClear, marketTrips, outwardOf, stallSites, WAITING, type Obstacles, type Opening, type Spot, type StallSite } from '../core/gate-plan';
+import { allMarketTrips, cityGate, gatePoint, isClear, otherGates, outwardOf, specialtyOf, stallSites, WAITING, type Obstacles, type Opening, type Spot, type StallSite } from '../core/gate-plan';
 import { enclosedTiles } from '../core/outskirts';
 import { flockTrips, pasturesFor, pastureTiles, SHEPHERD } from '../core/pasture';
 import type { GameDefinitions, GameState, World } from '../core/types';
@@ -39,7 +39,8 @@ export class CityDay {
   private readonly walkPace: number;
   private readonly roster = new DayRoster<Commuter>();
   private readonly market: GateMarket;
-  private stalls: { site: StallSite; clear: boolean }[] = [];
+  /** أكشاك أسواق البوابات كلها، وبوابة كل كشك / Every gate market's stalls, each with its gate */
+  private stalls: { site: StallSite; clear: boolean; gate: Opening; small: boolean }[] = [];
   private waiting: StallSite | null = null;
   /** مراعٍ خالية أمام البوابة / Clear pastures before the gate */
   private pastures: Spot[] = [];
@@ -126,10 +127,15 @@ export class CityDay {
   /** ما حول البوابة عند تغيّر البناء: مواضع الأكشاك ثابتة، ويُعاد فحص ما يحجبها فقط / The gate's surroundings when anything built changes: stall places are fixed and only what blocks them is rechecked */
   place(state: GameState, gates: string[], obstacles: Obstacles): void {
     const opening = cityGate(gates, state.settlement);
-    const key = opening ? `${opening.x},${opening.z},${opening.horizontal}` : '';
+    const others = otherGates(gates, state.settlement);
+    const key = [...(opening ? [opening] : []), ...others].map((o) => `${o.x},${o.z},${o.horizontal}`).join(';');
     if (key !== this.placed) {
       this.placed = key;
-      this.stalls = opening ? stallSites(this.world.settings.seed, opening, state.settlement).map((site) => ({ site, clear: false })) : [];
+      const { seed } = this.world.settings;
+      this.stalls = [
+        ...(opening ? stallSites(seed, opening, state.settlement).map((site) => ({ site, clear: false, gate: opening, small: false })) : []),
+        ...others.flatMap((gate) => stallSites(seed, gate, state.settlement, specialtyOf(gate, state.settlement)).map((site) => ({ site, clear: false, gate, small: true }))),
+      ];
     }
     const { settlement } = state;
     this.gate = opening && { opening, at: (along, out) => gatePoint(opening, settlement, along, out) };
@@ -157,11 +163,15 @@ export class CityDay {
     this.doors = new Set([...state.buildings.filter((b) => housing.has(b.buildingId)), gatheringPlace(state)].flatMap(cornersOf));
 
     const employed = [...staffingAt(state, defs, now).values()].reduce((n, s) => n + s.assigned, 0);
-    const open = this.stalls.filter((s) => s.clear).map((s) => s.site);
+    const gates = [...new Set(this.stalls.map((s) => s.gate))];
+    const markets = gates.map((gate) => {
+      const own = this.stalls.filter((s) => s.gate === gate);
+      return { gate, small: own[0].small, stalls: own.filter((s) => s.clear).map((s) => s.site) };
+    });
     const flocks = this.gate ? flockTrips(state, defs, now, links, this.gate.opening, this.pastures) : [];
     // الراعي هو العامل الأول في حظيرته، فلا يظهر مرتين / The shepherd is the barn's first worker, so they are not shown twice
     const leading = new Set(flocks.map((f) => `${f.buildingUid}:0`));
-    const trips = [...flocks, ...commutes(state, defs, now).filter((t) => !leading.has(t.id)), ...clearingTrips(state, defs, now), ...(this.gate ? marketTrips(state, links, this.gate.opening, open, state.population - employed) : [])];
+    const trips = [...flocks, ...commutes(state, defs, now).filter((t) => !leading.has(t.id)), ...clearingTrips(state, defs, now), ...allMarketTrips(state, links, markets, state.population - employed)];
     this.roster.sync(trips.flatMap((t) => planDay(t, hours, this.walkPace) ?? []), this.hour);
     this.caravan = this.gate ? this.wayIn(state, links, now) : null;
   }

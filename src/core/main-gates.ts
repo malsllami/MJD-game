@@ -77,6 +77,21 @@ export function mainGates(state: GameState, defs: GameDefinitions): Opening[] {
   return gates.filter((o) => edgesOf(o).some((e) => edgeTiles(e).some(([x, z]) => outside.has(tileKey(x, z)))));
 }
 
+const marketGates = new WeakMap<GameState['walls'], { size: number; edges: string[] }>();
+/**
+ * أضلاع البوابات التي يقوم عندها سوق: بوابات السور الخارجي، وإن لم توجد فكل البوابات. تُحفظ ما دام السور والأرض لم يتغيرا
+ * The edges of the gates that hold a market: the outer wall's, or every gate when there are none. Kept while neither the wall nor the land changes
+ */
+export function marketGateEdges(state: GameState, defs: GameDefinitions): string[] {
+  const known = marketGates.get(state.walls);
+  if (known?.size === state.territory.length) return known.edges;
+  const ids = gateIds(defs);
+  const outer = mainGates(state, defs).flatMap(edgesOf);
+  const edges = outer.length ? outer : state.walls.filter((w) => ids.has(w.buildingId)).map((w) => w.edge);
+  marketGates.set(state.walls, { size: state.territory.length, edges });
+  return edges;
+}
+
 /** يكمل كل بوابة رئيسية مُست قطعة منها، فلا تُهدم ولا تُنقل نصف بوابة / Completes every main gate touched by a piece, so half a gate is never demolished or moved */
 export function wholeGates(state: GameState, defs: GameDefinitions, edges: readonly string[]): string[] {
   const chosen = new Set(edges);

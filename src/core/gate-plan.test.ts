@@ -6,7 +6,7 @@ import { seedDefinitions } from '../test/gas-harness';
 import { clearingTrips, crossingOf, roadLinks } from './commute';
 import { dayHours, gateAt, gateInAt, isOutside, pacePerHour, planDay } from './day-cycle';
 import { connectedRoads, createInitialState, tileKey } from './economy';
-import { cityGate, gatePoint, isClear, linesOf, marketTrips, stallSites, WAITING, type Obstacles, type Opening } from './gate-plan';
+import { allMarketTrips, cityGate, gatePoint, isClear, linesOf, marketTrips, otherGates, specialtyOf, stallSites, WAITING, type Obstacles, type Opening } from './gate-plan';
 import { enclosedTiles } from './outskirts';
 import { placementAdvice, zoneTest } from './placement-guide';
 import { suggestStartSites } from './start-sites';
@@ -119,4 +119,46 @@ it('السوق المركزي يُقترح جوار الساحة، كاقترا�
   expect(test(x + radius + 1, z)).toBe(true);
   expect(test(x + radius + 4, z)).toBe(false);
   expect(placementAdvice(defs, s, market, { x: x + radius + 4, z }, NOW)).toContain('جوار ساحة');
+});
+
+describe('أسواق البوابات الأخرى / the other gates\' markets', () => {
+  const [s] = villages;
+  const south = gatesOf(s);
+  const front = cityGate(south, s.settlement)!;
+  const { x, z } = s.settlement;
+  const east = [`v:${x + 6},${z - 1}`, `v:${x + 6},${z}`];
+  const both = [...south, ...east];
+
+  it('سوق صغير بنوع واحد عند كل بوابة أخرى، والكبير يبقى عند بوابة المدينة / a small one-kind market at every other gate, the large one staying at the city\'s', () => {
+    expect(cityGate(both, s.settlement)).toEqual(front);
+    const others = otherGates(both, s.settlement);
+    expect(others).toEqual([{ x: x + 6, z, horizontal: false, main: true }]);
+    const small = stallSites(1, others[0], s.settlement, specialtyOf(others[0], s.settlement));
+    expect(small.length).toBeLessThan(stallSites(1, front, s.settlement).length);
+    expect(new Set(small.map((p) => p.kind)).size).toBe(1);
+    expect(small.every((p) => p.x > x + 6)).toBe(true);
+  });
+
+  it('تنتقل مع بوابتها ولا يبقى منها أثر / they move with their gate, leaving nothing behind', () => {
+    const north = [`h:${x - 1},${z + 6}`, `h:${x},${z + 6}`];
+    const moved = otherGates([...south, ...north], s.settlement);
+    expect(moved).toHaveLength(1);
+    expect(stallSites(1, moved[0], s.settlement, specialtyOf(moved[0], s.settlement)).every((p) => p.z > z + 6)).toBe(true);
+  });
+
+  it('يصل الباعة ولو انتهى الطريق قبل البوابة بمربع / vendors arrive even when the road ends a tile short of the gate', () => {
+    const links = roadLinks(connectedRoads(s, NOW).size ? new Set([...connectedRoads(s, NOW)].filter((e) => !e.startsWith(`v:${front.x},${front.z}`))) : []);
+    expect(marketTrips(s, links, front, stallSites(1, front, s.settlement), 3)).toHaveLength(3);
+  });
+
+  it('الباعة أولًا في كل سوق، ولا يتجاوزون من لا عمل لهم، وبمعرفات لا تتكرر / vendors first in each market, within those without work, with unique ids', () => {
+    const links = roadLinks(connectedRoads(s, NOW));
+    const stalls = stallSites(world.settings.seed, front, s.settlement);
+    const markets = [{ gate: front, stalls, small: false }, { gate: front, stalls: stalls.slice(0, 4), small: true }];
+    const trips = allMarketTrips(s, links, markets, 14);
+    expect(trips).toHaveLength(14);
+    expect(trips.filter((t) => t.trade === 'vendor')).toHaveLength(12);
+    expect(new Set(trips.map((t) => t.id)).size).toBe(14);
+    expect(allMarketTrips(s, links, markets, -2)).toEqual([]);
+  });
 });

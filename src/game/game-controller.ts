@@ -12,7 +12,7 @@ import {
   autoRoadPath, capacityAt, edgeCorners, isSettlementTile, isUnderConstruction, isWall, netRates, placeWallPath, wallAt, nextStage, pathEdges, placeRoadPath, roadAt, stageById, surveyCost, tileKey, annexCost, knownDeposits, isTorch, movePercent, PAVING_MODELS, checkTorch, torchNear, torchPoint, wallLine, innerWalls,
   hubCorners,
 } from '../core/economy';
-import { gateSpots, SIDE_NAMES, wholeGates } from '../core/main-gates';
+import { gateSpots, marketGateEdges, SIDE_NAMES, wholeGates } from '../core/main-gates';
 import { checkClearing, clearingParcel, expansionQuota, isForestMode, runningClearings, waterTiles } from '../core/frontier';
 import { canalNetwork, isCanal } from '../core/irrigation';
 import { governmentLevel, governmentLevelOf, levelOf, levelRow } from '../core/levels';
@@ -51,7 +51,7 @@ import { CitySounds } from '../audio/city-sounds';
 import { Carts } from '../world/carts';
 import { CityDay } from '../world/city-day';
 import { People } from '../world/people';
-import { cityGate, gateOpenings, gatePaving, gateView, linesOf } from '../core/gate-plan';
+import { cityGate, gateOpenings, gatePaving, gateView, linesOf, otherGates } from '../core/gate-plan';
 import { LightPools, type Pool } from '../world/light-pools';
 import { Smoke } from '../world/smoke';
 import { roadSide } from '../world/building-stance';
@@ -1067,11 +1067,11 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
   const placeMarket = (state: GameState, gates: GateApproaches): void => {
     const edges = [...new Set([...state.roads.map((r) => r.edge), ...gates.track, ...state.walls.map((w) => w.edge)])];
     const tiles = [...state.buildings.map((b) => tileKey(b.x, b.z)), ...world.ponds, ...world.springs];
-    const signature = `${edges.join(';')}|${tiles.join(';')}`;
+    const signature = `${edges.join(';')}|${tiles.join(';')}|${marketGateEdges(state, defs).join(';')}`;
     if (signature === marketPlaced) return;
     marketPlaced = signature;
     const lines = linesOf(edges, (x, z) => roadLayout.shown(x, z));
-    cityDay.place(state, gateEdges(state), { tiles: new Set(tiles), lines });
+    cityDay.place(state, marketGateEdges(state, defs), { tiles: new Set(tiles), lines });
   };
 
   /** الطرق حسب مرتبتها: شارع رئيسي من البوابة إلى الساحة، وشوارع مرصوفة، وأزقة / Roads by rank: a main street from the gate to the plaza, paved streets, and alleys */
@@ -1086,7 +1086,7 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     const plaza = tileKey(settlementTile.x, settlementTile.z - (state.settlement.radius ?? 0));
     // الشارع الرئيسي حجري متصل من ساحة البوابة إلى ساحة الحكم، وما وراء البوابة درب ترابي / The main street is stone all the way from the gate's square to the compound's; past the gate it is a dirt track
     // بوابات الجهات الأخرى يصل محورها إلى أقرب ضلع من المجمع / The other sides' gates have their axis meet the compound's nearest side
-    const front = cityGate(gateEdges(state), state.settlement);
+    const front = cityGate(marketGateEdges(state, defs), state.settlement);
     const first = gates.corners.filter((k) => front && k === tileKey(front.x, front.z));
     const others = gates.corners.filter((k) => !first.includes(k));
     for (const e of new Set([...mainStreet(all, first, plaza), ...mainStreet(all, others, hubCorners(state))])) if (!paved.has(e) && !around.has(e)) streets.push(e), paved.add(e);
@@ -1135,14 +1135,15 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     roadLayout.sync(state, new Set(state.walls.filter((w) => isRampart(byId.get(w.buildingId))).map((w) => w.edge)));
     const gates = gateApproaches(state);
     placeMarket(state, gates);
-    const mainGate = cityGate(gateEdges(state), state.settlement);
+    const mainGate = cityGate(marketGateEdges(state, defs), state.settlement);
+    const smallGates = otherGates(marketGateEdges(state, defs), state.settlement);
     const ring = planRing(state.roads.map((r) => r.edge), new Map(roadLayout.corners), new Set(state.buildings.map((b) => tileKey(b.x, b.z))), gates.corners);
     ringRoad.sync(ring);
     // مربع الطريق بين القرية والسور خالٍ من النخيل / The road tile between the village and the wall is free of palms
     const owned = new Set(state.territory);
     const verge = isWallSpaced(defs) ? [...wallReach(state.territory)].filter((k) => !owned.has(k)) : [];
     const pastures = cityDay.grazing(state.buildings.filter((b) => { const d = byId.get(b.buildingId); return d?.profession === 'herder' && d.workers > 0; }).length);
-    for (const k of [...gates.clear, ...squareKeys, ...verge, ...pastures.tiles, ...cityDay.marketTiles, ...(mainGate ? gateView(mainGate, state.settlement) : [])]) cleared.add(k);
+    for (const k of [...gates.clear, ...squareKeys, ...verge, ...pastures.tiles, ...cityDay.marketTiles, ...(mainGate ? gateView(mainGate, state.settlement) : []), ...smallGates.flatMap((g) => gateView(g, state.settlement, true))]) cleared.add(k);
     // صخور المكامن التي انتقلت خارج السور لا تبقى داخله، وأشجارها تبقى خضرة / Rocks of deposits moved outside the wall do not stay inside; their trees remain as greenery
     for (const d of world.deposits) if (d.resourceId !== 'wood' && state.movedDeposits?.includes(d.id)) for (const k of d.tiles) cleared.add(k);
     nature.hide(cleared);
@@ -1164,7 +1165,7 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
       falaj: [...falaj],
       streams: state.walls.filter((w) => model(w.buildingId) === 'stream').map((w) => w.edge),
       green: [...greenSpots(state), ...pastures.spots.map((p) => ({ ...p, r: 1.5 }))],
-      paving: [...(mainGate ? gatePaving(mainGate, state.settlement) : []), ...(compoundGround.paving ?? []), ...pavedForecourt(governmentLevelOf(defs, state)), ...stone.map((b) => ({ x0: b.x + 0.04, z0: b.z + 0.04, x1: b.x + 0.96, z1: b.z + 0.96 }))],
+      paving: [...(mainGate ? gatePaving(mainGate, state.settlement) : []), ...smallGates.flatMap((g) => gatePaving(g, state.settlement, true)), ...(compoundGround.paving ?? []), ...pavedForecourt(governmentLevelOf(defs, state)), ...stone.map((b) => ({ x0: b.x + 0.04, z0: b.z + 0.04, x1: b.x + 0.96, z1: b.z + 0.96 }))],
     });
     syncSettlement();
     // حالة كل مبنى تُحسب مرة لكل تحديث: للأضواء والدخان واللافتات / Each building's status is computed once per refresh: for lights, smoke and labels
