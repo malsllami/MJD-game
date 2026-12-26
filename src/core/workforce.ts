@@ -26,14 +26,16 @@ export function residentsByProfession(buildings: PlacedBuilding[], byId: Map<str
  * Staffing: each work building takes from its trade's residents in build order, up to its need; efficiency = assigned ÷ needed.
  * Buildings needing no workers run at 1; inactive ones (road, inputs or construction) take no workers.
  * population: مضاعف العمال حسب مستوى المبنى / the workers factor from the building's level
+ * trained: ينقل المدربين من العمال إلى مهنهم / moves the trained from the labourers to their trades
  */
 export function staffing(
   buildings: PlacedBuilding[],
   byId: Map<string, BuildingDef>,
   active: (b: PlacedBuilding) => boolean,
   population: Factor = plain,
+  trained: (pool: Record<string, number>) => Record<string, number> = (pool) => pool,
 ): Map<string, { assigned: number; needed: number; efficiency: number }> {
-  const pool = residentsByProfession(buildings, byId);
+  const pool = { ...trained(residentsByProfession(buildings, byId)) };
   const out = new Map<string, { assigned: number; needed: number; efficiency: number }>();
   for (const b of buildings) {
     const def = byId.get(b.buildingId);

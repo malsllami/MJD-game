@@ -6,14 +6,14 @@
 // (tasks), the market (buying and selling), stores (amounts and capacity), plus a "building" tab to move and demolish
 
 import { isCentralStore, type Tiers } from '../core/central-store';
-import { buildingStatus, capacityAt, isRoad, isUnderConstruction, netRates, stageById, staffingAt, unlockGaps, type Check, richnessOf, movePercent, isFertile, stockTiers } from '../core/economy';
+import { buildingStatus, capacityAt, isRoad, isUnderConstruction, netRates, stageById, staffingAt, unlockGaps, type Check, richnessOf, movePercent, isFertile, stockTiers, hasSchool, tradesNow } from '../core/economy';
 import { checkTrade, CURRENCY, hasMarket, type Side } from '../core/market';
 import { factorsOf, governmentLevel, housingAt, isUpgradable, isUpgrading, levelOf, levelRow } from '../core/levels';
 import { expansionQuota } from '../core/frontier';
 import { canalNetwork, irrigationFactor, isIrrigated } from '../core/irrigation';
 import { buildingUpgradeCost, checkBuildingUpgrade, upgradeRequirements } from '../core/progression';
 import type { BuildingDef, PlacedBuilding } from '../core/types';
-import { residentsByProfession } from '../core/workforce';
+import { checkTraining, isPublicHome, trainingSeconds } from '../core/training';
 import { formatDuration, formatNumber, parseNumber } from '../utils/format';
 import { esc } from '../utils/html';
 import type { CentrePlan } from '../core/city-centre';
@@ -32,6 +32,9 @@ export interface PanelActions {
   upgrade(): Check;
   upgradeBuilding(uid: string): Check;
   trade(resourceId: string, amount: number, side: Side): Check;
+  /** تدريب عامل على مهنة، أو إعادة مدرب إلى العمال / Train a labourer in a trade, or return a trained one to the labourers */
+  train(profession: string): Check;
+  release(profession: string): void;
   /** خطة نموذج تخطيط للعرض، ثم معاينته على الأرض / A layout model's plan for showing, then its preview on the ground */
   plan(layout: LayoutId): CityPlan;
   previewLayout(layout: LayoutId): void;
@@ -195,7 +198,11 @@ export class BuildingPanel {
           { id: 'army', name: 'الجيش', body: () => `<div class="empty">${icon('army')}<p>لم يُنشأ جيش بعد؛ يُفتح الجيش مع ثكنة المدينة.</p></div>` },
         ];
       case 'housing':
-        return [{ id: 'residents', name: 'السكان', body: () => this.residentsTab(def!, placed!) }, building];
+        return [
+          { id: 'residents', name: 'السكان', body: () => this.residentsTab(def!, placed!) },
+          ...(isPublicHome(def!, this.context().defs) ? [{ id: 'training', name: 'التدريب', body: () => this.trainingTab() }] : []),
+          building,
+        ];
       case 'development':
         return [{ id: 'tasks', name: 'المهام', body: () => this.upgradeTab() + this.lockedList(), lead: () => this.upgradeLead() }, { id: 'layout', name: 'التخطيط', body: () => this.layoutTab() }, building];
       case 'market':
@@ -213,7 +220,7 @@ export class BuildingPanel {
     const byId = new Map(defs.buildings.map((b) => [b.id, b]));
     const done = state.buildings.filter((b) => !isUnderConstruction(b, now));
     const count = (pick: (d: BuildingDef) => boolean) => done.filter((b) => { const d = byId.get(b.buildingId); return !!d && pick(d); }).length;
-    const professions = residentsByProfession(state.buildings, byId);
+    const professions = tradesNow(state, defs, now);
     const rates = netRates(state, defs, now);
     const caps = capacityAt(state, defs, now);
     const stats: [string, string][] = [
@@ -296,6 +303,7 @@ export class BuildingPanel {
   private residentsTab(def: BuildingDef, placed: PlacedBuilding): string {
     const { defs, now } = this.context();
     const profession = defs.professions.find((p) => p.id === def.profession)?.name ?? 'عامة';
+    const isPublic = isPublicHome(def, defs);
     const residents = Math.floor(placed.residents ?? 0);
     const capacity = housingAt(def, factorsOf(defs, placed, now).population);
     const consumption = Object.entries(def.consumption).map(([id, n]) => `${formatNumber(n)} ${defs.resources.find((r) => r.id === id)?.name ?? id}`).join('، ');
@@ -304,7 +312,35 @@ export class BuildingPanel {
         <div><dt>المهنة</dt><dd>${esc(profession)}</dd></div>
       </dl>
       <i class="meter wide" style="--p:${Math.round((residents / Math.max(1, capacity)) * 100)}%"></i>
-      <p class="panel-note">${consumption ? `يستهلك في الدقيقة: ${esc(consumption)}` : 'لا يستهلك موارد'}. سكانه يعملون في مباني مهنتهم.</p>`;
+      <p class="panel-note">${consumption ? `يستهلك في الدقيقة: ${esc(consumption)}` : 'لا يستهلك موارد'}. ${isPublic ? 'سكانه عمال، ويمكن تدريبهم على أي مهنة من تبويب «التدريب».' : 'سكانه يعملون في مباني مهنتهم.'}</p>`;
+  }
+
+  /** تدريب العمال: لكل مهنة من لديك ومن تحتاجه مبانيها، وزرا التدريب والإعادة / Training labourers: per trade, who you have and who its buildings need, with train and return buttons */
+  private trainingTab(): string {
+    const { defs, state, now } = this.context();
+    const { publicTrade, trainingGold } = defs.world;
+    const pool = tradesNow(state, defs, now);
+    const needs: Record<string, number> = {};
+    const crew = staffingAt(state, defs, now);
+    for (const b of state.buildings) {
+      const trade = defs.buildings.find((d) => d.id === b.buildingId)?.profession;
+      if (trade) needs[trade] = (needs[trade] ?? 0) + (crew.get(b.uid)?.needed ?? 0);
+    }
+    const learning = (id: string) => (state.training ?? []).filter((t) => t.profession === id && t.completesAt > now);
+    const rows = defs.professions.filter((p) => p.id !== publicTrade).map((p) => {
+      const busy = learning(p.id);
+      const have = pool[p.id] ?? 0;
+      const need = needs[p.id] ?? 0;
+      const check = checkTraining(defs, state, pool, p.id);
+      return [
+        `${icon(p.icon)} ${esc(p.name)}`,
+        `<span class="${have < need ? 'neg' : ''}">${formatNumber(have)} / ${formatNumber(need)}</span>${busy.length ? `<br><small>يتدرب ${formatNumber(busy.length)} · ${formatDuration(Math.ceil((Math.min(...busy.map((t) => t.completesAt)) - now) / 1000))}</small>` : ''}`,
+        `<span class="steps"><button type="button" class="step" data-release="${esc(p.id)}" aria-label="إعادة ${esc(p.name)} إلى العمال" ${(state.trained?.[p.id] ?? 0) > 0 ? '' : 'disabled'}>−</button><button type="button" class="step" data-train="${esc(p.id)}" aria-label="تدريب ${esc(p.name)}" ${check.ok ? '' : 'disabled'}>+</button></span>`,
+      ];
+    });
+    const free = pool[publicTrade] ?? 0;
+    const school = hasSchool(state, defs, now);
+    return `<p class="panel-note">العمال: ${formatNumber(free)}، تحتاج مبانيهم ${formatNumber(needs[publicTrade] ?? 0)}. تدريب الواحد ${formatNumber(trainingGold)} ذهب ومدته ${formatDuration(trainingSeconds(defs, school))}${school ? ' بفضل المدرسة' : ''}.</p>${table(['المهنة', 'لديك / تحتاج', 'تدريب'], rows)}`;
   }
 
   private workTab(def: BuildingDef, placed: PlacedBuilding): string {
@@ -434,6 +470,17 @@ export class BuildingPanel {
     const res = t.closest<HTMLElement>('[data-res]')?.dataset.res;
     if (res) {
       this.resource = res;
+      return this.render(true);
+    }
+    const train = t.closest<HTMLButtonElement>('[data-train]')?.dataset.train;
+    if (train) {
+      const result = this.actions.train(train);
+      this.message = result.ok ? '' : result.reason;
+      return this.render(true);
+    }
+    const release = t.closest<HTMLButtonElement>('[data-release]')?.dataset.release;
+    if (release) {
+      this.actions.release(release);
       return this.render(true);
     }
     const layout = t.closest<HTMLElement>('[data-layout]')?.dataset.layout;

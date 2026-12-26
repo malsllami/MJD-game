@@ -142,7 +142,7 @@ function collectAlerts({ defs, state, now }: PanelContext): Alert[] {
     const s = buildingStatus(b, state, defs, now);
     if (s.kind === 'disconnected') out.push({ text: `${name.get(b.buildingId) ?? ''}: لا يصله طريق متصل بمبنى الحكم`, at: b });
     else if (s.kind === 'stopped') out.push({ text: `${name.get(b.buildingId) ?? ''}: متوقف لنقص ${s.missing.map((id) => resource.get(id) ?? id).join('، ')}`, at: b });
-    else if (s.kind === 'understaffed') out.push({ text: `${name.get(b.buildingId) ?? ''}: لا يعمل؛ ابنِ سكنًا لمهنة ${defs.professions.find((p) => p.id === s.profession)?.name ?? s.profession}`, at: b });
+    else if (s.kind === 'understaffed') out.push({ text: `${name.get(b.buildingId) ?? ''}: لا يعمل؛ ابنِ سكنًا لمهنة ${defs.professions.find((p) => p.id === s.profession)?.name ?? s.profession}${defs.world.publicTrade && s.profession !== defs.world.publicTrade ? '، أو درّب عليها عاملًا من نافذة المساكن' : ''}`, at: b });
   }
   for (const [id, rate] of Object.entries(netRates(state, defs, now))) {
     if (rate >= 0) continue;

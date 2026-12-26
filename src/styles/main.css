@@ -122,6 +122,9 @@ button:focus-visible { outline: 2px solid var(--gold-soft); outline-offset: 2px;
 .gt { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 12px; font-weight: 700; text-align: center; }
 .gt th { position: sticky; top: 0; z-index: 1; padding: 7px 6px; background: var(--gold); color: var(--gold-ink); font-weight: 700; }
 .gt td { padding: 7px 6px; border-bottom: 1px solid var(--line-soft); }
+.steps { display: inline-flex; gap: 8px; }
+.step { width: 40px; height: 40px; border-radius: 12px; border: 1px solid var(--line); background: var(--chip); color: var(--gold-soft); font-size: 20px; font-weight: 700; line-height: 1; }
+.step:disabled { opacity: 0.35; cursor: not-allowed; }
 
 .buildbar {
   position: absolute; bottom: calc(var(--gap) + var(--safe-b)); right: calc(var(--panel) + var(--gap) * 2 + var(--safe-r)); left: calc(250px + var(--gap) * 2 + var(--safe-l));
@@ -268,6 +271,8 @@ button:focus-visible { outline: 2px solid var(--gold-soft); outline-offset: 2px;
 .legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11px; }
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-inline-end: 5px; vertical-align: -1px; }
 .bp-lead { display: grid; gap: 6px; padding-bottom: 10px; border-bottom: 1px solid var(--line-soft); }
+/* الجدول داخل النافذة بطوله الكامل وتمرر النافذة وحدها، فلا ينضغط إلى رأسه؛ ورأسه يبقى ثابتًا أعلاها / A table inside the panel takes its full height and only the panel scrolls, so it is never squeezed to its header, which stays stuck at the top */
+.bp-body .tbox { overflow: visible; max-height: none; }
 .bp-body h3 { margin: 4px 0 0; font-size: 13px; color: var(--gold-soft); }
 .bp-label { font-size: 12px; color: var(--ink-soft); }
 .bp-input { height: 44px; border-radius: 10px; border: 1px solid var(--line); background: #0b1518; color: var(--ink); padding: 0 12px; font: inherit; font-size: 15px; }

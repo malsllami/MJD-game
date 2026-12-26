@@ -93,6 +93,12 @@ const WORLD_SETTINGS = [
   // إضافة المخزن المركزي (addCentralStore) / Central store addition
   { key: 'مستوى فتح المخزن المركزي', field: 'centralStoreLevel', type: 'number', description: 'مستوى الحكم الذي يُفتح عنده بناء المخزن المركزي' },
   { key: 'حد تزويد المخازن الفرعية', field: 'centralRefillPercent', type: 'number', description: 'حين يهبط المورد في المخازن الفرعية عن هذه النسبة المئوية من سعتها يزودها المخزن المركزي' },
+  // إضافة تدريب السكان (addTraining) / Training addition
+  { key: 'مهنة السكان العامة', field: 'publicTrade', type: 'string', description: 'معرف مهنة سكان المساكن العامة الذين يُدرَّبون على بقية المهن؛ فارغ يلغي التدريب' },
+  { key: 'مدة تدريب الساكن', field: 'trainingSeconds', type: 'number', description: 'ثواني تدريب ساكن واحد على مهنة' },
+  { key: 'تكلفة تدريب الساكن', field: 'trainingGold', type: 'number', description: 'الذهب الذي يُدفع مرة واحدة لتدريب ساكن واحد' },
+  { key: 'مبنى المدرسة', field: 'schoolBuilding', type: 'string', description: 'معرف المبنى الذي يسرّع التدريب حين يعمل' },
+  { key: 'مدة التدريب مع المدرسة', field: 'schoolTrainingPercent', type: 'number', description: 'مدة التدريب حين تعمل المدرسة كنسبة مئوية من المدة المعتادة' },
   // إضافة يوم المدينة (addDayCycle): تحرك المشهد فقط ولا تغيّر الإنتاج / City day addition: moves the scene only, never production
   { key: 'ساعة فتح البوابة', field: 'gateOpenHour', type: 'number', description: 'ساعة فتح بوابة السور في يوم اللعبة من 0 إلى 24؛ 5.5 تعني الخامسة والنصف' },
   { key: 'ساعة إغلاق البوابة', field: 'gateCloseHour', type: 'number', description: 'ساعة بدء إغلاق بوابة السور؛ تنتظر العائدين نصف ساعة على الأكثر' },

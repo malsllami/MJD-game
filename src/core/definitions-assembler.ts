@@ -124,6 +124,12 @@ const BACKWARD_COMPATIBLE: Partial<WorldSettings> = {
   // المخزن المركزي / The central store
   centralStoreLevel: 7,
   centralRefillPercent: 30,
+  // التدريب يعمل حين تصل مهنته من الشيت / Training works once its trade arrives from the sheet
+  publicTrade: '',
+  trainingSeconds: 60,
+  trainingGold: 10,
+  schoolBuilding: '',
+  schoolTrainingPercent: 50,
   // يوم المدينة شكلي، فيعمل بهذه الساعات حتى تصل من الشيت / The city's day is only visual, so it runs on these hours until the sheet provides them
   gateOpenHour: 5.5,
   gateCloseHour: 18.5,

@@ -3,7 +3,7 @@
 
 import {
   advance, annexTile, checkAnnex, checkMove, checkPlacement, createInitialState, demolishBuilding, demolishRoads, moveBuilding,
-  checkTorch, moveTorch, placeBuilding, placeRoadPath, placeTorch, placeWallPath, removeTorch, resumeAfterAbsence, surveyTile,
+  checkTorch, moveTorch, placeBuilding, placeRoadPath, placeTorch, placeWallPath, removeTorch, resumeAfterAbsence, surveyTile, hasSchool, tradesNow,
   type Check, type Resume, type RoadPathResult,
 } from '../core/economy';
 import { planCity, type CityPlan, type LayoutId } from '../core/city-planner';
@@ -12,6 +12,7 @@ import { checkTrade, trade, type Side } from '../core/market';
 import { openOutskirts } from '../core/outskirts';
 import { checkBuildingUpgrade, checkUpgrade, upgradeBuilding, upgradeGovernment } from '../core/progression';
 import type { BuildingDef, Deposit, GameDefinitions, GameState, Tile, World } from '../core/types';
+import { checkTraining, releaseTrained, startTraining } from '../core/training';
 import { waterTheHomes } from '../core/village-water';
 import { moveLine, moveWallToBorder, type LinePlan } from '../core/line-move';
 import { guardRoads } from '../core/road-guard';
@@ -296,6 +297,24 @@ export class GameSession {
       this.persist();
     }
     return check;
+  }
+
+  /** تدريب عامل من المساكن العامة على مهنة / Train a public-home labourer in a trade */
+  train(profession: string, now: number): Check {
+    this.tick(now);
+    const check = checkTraining(this.defs, this.current, tradesNow(this.current, this.defs, now), profession);
+    if (check.ok) {
+      this.current = startTraining(this.current, this.defs, profession, hasSchool(this.current, this.defs, now), now);
+      this.persist();
+    }
+    return check;
+  }
+
+  /** إعادة مدرب إلى العمال / Return a trained resident to the labourers */
+  releaseTrained(profession: string, now: number): void {
+    this.tick(now);
+    this.current = releaseTrained(this.current, profession);
+    this.persist();
   }
 
   /** بدء قطع قطعة غابة لضمها / Start clearing a forest parcel to annex it */

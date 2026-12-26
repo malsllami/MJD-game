@@ -6,6 +6,7 @@
 import type { Trip } from './day-cycle';
 import { buildingStatus, connectedRoads, edgeBetween, edgeCorners, edgeTiles, isUnderConstruction, staffingAt, tileKey } from './economy';
 import { enclosedTiles } from './outskirts';
+import { isPublicHome } from './training';
 import type { BuildingDef, GameDefinitions, GameState, PlacedBuilding } from './types';
 
 /** أقصى عمال ظاهرين في المبنى الواحد / Most workers shown at one building */
@@ -151,10 +152,12 @@ export function commutes(state: GameState, defs: GameDefinitions, now: number): 
     if (staff <= 0) continue;
     const outside = inside.size > 0 && !inside.has(tileKey(b.x, b.z));
     const own = homes.filter((h) => byId.get(h.buildingId)!.profession === def.profession);
+    // المدرب يخرج من مسكنه العام حين لا سكن لمهنته / A trained worker sets out from a public home when their trade has no housing
+    const lodgings = own.length ? own : homes.filter((h) => isPublicHome(byId.get(h.buildingId)!, defs));
     const store = storeFor(b, def, operating, byId);
     const produces = Object.values(def.production).some((n) => n > 0) && !Object.keys(def.storage).length;
     for (let slot = 0; slot < Math.min(MAX_SHOWN, Math.ceil(staff)); slot++) {
-      const home: Spot = own.length ? own[slot % own.length] : gatheringPlace(state);
+      const home: Spot = lodgings.length ? lodgings[slot % lodgings.length] : gatheringPlace(state);
       const way = roadRoute(links, cornersOf(home), [b]);
       if (!way && outside) continue;
       const route = way ?? [];

@@ -16,7 +16,8 @@ import { reservoirWater, waterResource } from './reservoirs';
 import { isWallRoad } from './wall-road';
 import { factorsOf, governmentLevelOf, housingAt } from './levels';
 import { balance, hasCentralStore, isCentralStore, subCapacities, tiersOf, type Tiers } from './central-store';
-import { addCapped, capacities, seedResidents, settle, staffing } from './workforce';
+import { settleTraining, trainedPool } from './training';
+import { addCapped, capacities, residentsByProfession, seedResidents, settle, staffing } from './workforce';
 
 /** مفتاح مربع أو زاوية / Tile or corner key */
 export const tileKey = (x: number, z: number): string => `${x},${z}`;
@@ -738,7 +739,18 @@ function runner(state: GameState, defs: GameDefinitions, now: number, stock: Rec
 
 /** توزيع العمال الآن / Worker assignment now */
 export function staffingAt(state: GameState, defs: GameDefinitions, now: number) {
-  return staffing(state.buildings, new Map(defs.buildings.map((b) => [b.id, b])), runner(state, defs, now), (b) => factorsOf(defs, b, now).population);
+  return staffing(state.buildings, new Map(defs.buildings.map((b) => [b.id, b])), runner(state, defs, now), (b) => factorsOf(defs, b, now).population, (pool) => trainedPool(pool, state, defs.world.publicTrade, now));
+}
+
+/** سكان كل مهنة الآن بعد التدريب / Residents per trade now, after training */
+export function tradesNow(state: GameState, defs: GameDefinitions, now: number): Record<string, number> {
+  return trainedPool(residentsByProfession(state.buildings, new Map(defs.buildings.map((b) => [b.id, b]))), state, defs.world.publicTrade, now);
+}
+
+/** هل في الدولة مدرسة عاملة؟ / Does the nation have a running school? */
+export function hasSchool(state: GameState, defs: GameDefinitions, now: number): boolean {
+  const running = runner(state, defs, now);
+  return !!defs.world.schoolBuilding && state.buildings.some((b) => b.buildingId === defs.world.schoolBuilding && running(b));
 }
 
 /** سعة كل مورد الآن / Each resource's capacity now */
@@ -893,7 +905,7 @@ export function advance(state: GameState, defs: GameDefinitions, world: World, n
     const factor = (b: PlacedBuilding) => factorsOf(defs, b, to);
     // الري يُحسب مرة لكل دفعة / Irrigation is worked out once per step
     const wet = canalNetwork(current, defs, to).edges;
-    const crew = staffing(buildings, byId, active, (b) => factor(b).population);
+    const crew = staffing(buildings, byId, active, (b) => factor(b).population, (pool) => trainedPool(pool, state, defs.world.publicTrade, to));
     const caps = capacities(defs, buildings, byId, active, (b) => factor(b).production);
     for (const placed of buildings) {
       const def = byId.get(placed.buildingId);
@@ -915,7 +927,7 @@ export function advance(state: GameState, defs: GameDefinitions, world: World, n
   const population = buildings.reduce((sum, b) => sum + (b.residents ?? 0), 0);
   // قطع الغابة المكتمل ينضم للدولة / Completed forest clearings join the nation
   const { central: _held, ...rest } = state;
-  return withPonds(settleClearings({ ...rest, ...(central ? { central: held } : {}), buildings, resources, population, lastTick: now }, defs, world, now), world);
+  return withPonds(settleClearings({ ...settleTraining(rest, now), ...(central ? { central: held } : {}), buildings, resources, population, lastTick: now }, defs, world, now), world);
 }
 
 /** برك العالم التي صارت داخل الدولة / The world's ponds now inside the nation */

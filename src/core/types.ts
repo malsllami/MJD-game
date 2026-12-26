@@ -95,6 +95,14 @@ export interface WorldSettings {
   centralStoreLevel: number;
   /** النسبة المئوية من سعة المخازن الفرعية التي يزودها المركزي عند الهبوط عنها / The percent of the sub-stores' capacity below which the central store refills them */
   centralRefillPercent: number;
+  /** مهنة سكان المساكن العامة الذين يُدرَّبون على غيرها؛ فارغة = لا تدريب / The trade of the public homes' residents, who can train in others; empty = no training */
+  publicTrade: string;
+  /** مدة تدريب ساكن واحد بالثواني، وتكلفته من الذهب / Seconds and gold to train one resident */
+  trainingSeconds: number;
+  trainingGold: number;
+  /** المدرسة، ومدة التدريب معها نسبة مئوية من المدة المعتادة / The school, and training time with it as a percent of the usual */
+  schoolBuilding: string;
+  schoolTrainingPercent: number;
   /** ساعات البوابة والسوق في يوم اللعبة (0 إلى 24)، للمشهد فقط / Gate and market hours in the game day (0 to 24), for the scene only */
   gateOpenHour: number;
   gateCloseHour: number;
@@ -442,6 +450,9 @@ export interface GameState {
   clearedByPool?: Record<string, number>;
   /** كم من كل مورد في resources موجود في المخزن المركزي (يغيب بلا مخزن مركزي) / How much of each resource in resources lies in the central store (absent without one) */
   central?: Record<string, number>;
+  /** كم ساكنًا من المساكن العامة تدرّب على كل مهنة، ومن يتدرب الآن (يغيبان بلا تدريب) / How many public-home residents trained in each trade, and who is training now (absent without training) */
+  trained?: Record<string, number>;
+  training?: { profession: string; completesAt: number }[];
   /** موضع محجوز لمركز المدينة الجديد حتى يُنقل إليه (يغيب إن لم يُحجز) / A site reserved for the city's new centre until it moves there (absent when none is) */
   centreSite?: { x: number; z: number };
   /** موضع القصر عند التأسيس، يُحفظ حين يُنقل لأول مرة؛ منه تُقاس شبكة قطع الغابة (يغيب ما دام في مكانه) / The palace's founding place, kept the first time it moves; the forest parcel grid is measured from it (absent while it has not moved) */

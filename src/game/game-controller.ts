@@ -269,6 +269,15 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
         if (result.ok) refresh(true);
         return result;
       },
+      train: (profession) => {
+        const result = session.train(profession, Date.now());
+        if (result.ok) refresh(true);
+        return result;
+      },
+      release: (profession) => {
+        session.releaseTrained(profession, Date.now());
+        refresh(true);
+      },
       plan: (layout) => session.planCity(layout, Date.now()),
       previewLayout: (layout) => previewLayout(layout),
       groupSize: (uid) => {
