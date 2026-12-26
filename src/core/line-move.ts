@@ -7,6 +7,8 @@ import {
 import { canalNetwork, isCanal } from './irrigation';
 import { enclosedTiles } from './outskirts';
 import { borderEdges, isRampart, wallReach } from './wall-spacing';
+import { gateOpenings } from './gate-plan';
+import { cutsGate, edgesOf } from './main-gates';
 import { layDetours } from './road-guard';
 import { isWallRoad, layWallRoad, reachedBuildings } from './wall-road';
 import type { BuildingDef, GameDefinitions, GameState, PlacedRoad, World } from './types';
@@ -73,6 +75,11 @@ function settle(
       continue;
     }
     state = isRoad(def) ? { ...state, roads: [...state.roads, p] } : { ...state, walls: [...state.walls, p] };
+  }
+  // بوابة مقصوصة تصير صغيرة، والصغيرة لا تُبنى / A gate cut down becomes a small one, and small ones are not built
+  if (!blocked.length && cutsGate(before, state, defs)) {
+    blocked.push(...[...placed, ...fresh].map((p) => p.edge));
+    reason = 'هذا الموضع يقص بوابة رئيسية؛ انقل البوابة أولًا';
   }
   const had = reachedBuildings(before, now);
   const cutOff = () => {
@@ -204,7 +211,22 @@ export function moveWallToBorder(state: GameState, defs: GameDefinitions, world:
   const isGate = (p: PlacedRoad) => byId.get(p.buildingId)?.model === 'gate';
   const placed: PlacedRoad[] = [];
   const dropped: PlacedRoad[] = [];
-  for (const piece of [...old].sort((a, b) => Number(isGate(b)) - Number(isGate(a)))) {
+  // ضلعا البوابة الرئيسية ينتقلان معًا إلى أقرب موضعين متجاورين / A main gate's two edges move together to the nearest adjacent pair
+  const paired = new Set<PlacedRoad>();
+  for (const gate of gateOpenings(old.filter(isGate).map((p) => p.edge).sort()).filter((o) => o.main)) {
+    const pair = edgesOf(gate);
+    const [first, second] = pair.map((e) => old.find((p) => p.edge === e));
+    if (!first || !second) continue;
+    const next = (e: string) => shift(e, gate.horizontal ? 1 : 0, gate.horizontal ? 0 : 1);
+    const spot = [...missing].filter((e) => e[0] === first.edge[0] && missing.has(next(e))).sort((a, b) => gap(a, first.edge) - gap(b, first.edge))[0];
+    if (!spot) continue;
+    for (const [piece, edge] of [[first, spot], [second, next(spot)]] as const) {
+      missing.delete(edge);
+      paired.add(piece);
+      placed.push(rebuilt(piece, edge, byId.get(piece.buildingId)!, now));
+    }
+  }
+  for (const piece of old.filter((p) => !paired.has(p)).sort((a, b) => Number(isGate(b)) - Number(isGate(a)))) {
     const near = [...missing].filter((e) => !isGate(piece) || e[0] === piece.edge[0]).sort((a, b) => gap(a, piece.edge) - gap(b, piece.edge))[0];
     if (!near) {
       dropped.push(piece);

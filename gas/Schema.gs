@@ -86,6 +86,8 @@ const WORLD_SETTINGS = [
   { key: 'ماء مربع المسطح', field: 'pondWaterPerTile', type: 'number', description: 'ما ينتجه في الدقيقة كل مربع من بركة طبيعية داخل الدولة تصلها قناة بالمدينة' },
   // إضافة المخازن الفرعية (addSubStores) / Sub-stores addition
   { key: 'مسافة المخزن عن مهنته', field: 'storeReach', type: 'number', description: 'المخزن المتخصص يُبنى على هذا البعد بالمربعات من منتجي موارده أو مساكنهم داخل السور؛ صفر يلغي الاقتراح' },
+  // إضافة البوابات الرئيسية (addMainGates) / Main gates addition
+  { key: 'مستوى فتح بقية البوابات', field: 'moreGatesLevel', type: 'number', description: 'مستوى الحكم الذي تُفتح عنده بوابة رئيسية لكل جهة من الجهات الأربع؛ البوابة الأولى متاحة من البداية' },
   // إضافة يوم المدينة (addDayCycle): تحرك المشهد فقط ولا تغيّر الإنتاج / City day addition: moves the scene only, never production
   { key: 'ساعة فتح البوابة', field: 'gateOpenHour', type: 'number', description: 'ساعة فتح بوابة السور في يوم اللعبة من 0 إلى 24؛ 5.5 تعني الخامسة والنصف' },
   { key: 'ساعة إغلاق البوابة', field: 'gateCloseHour', type: 'number', description: 'ساعة بدء إغلاق بوابة السور؛ تنتظر العائدين نصف ساعة على الأكثر' },

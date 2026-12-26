@@ -291,7 +291,7 @@ export function pathEdges(corners: { x: number; z: number }[]): string[] {
 }
 
 /** زوايا محيط مجمع الحكم: منها تبدأ شبكة الطرق / Corners around the government compound: the road network starts here */
-function hubCorners(state: GameState): string[] {
+export function hubCorners(state: GameState): string[] {
   const { x, z } = state.settlement;
   const r = state.settlement.radius ?? 0;
   const out: string[] = [];

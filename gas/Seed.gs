@@ -89,6 +89,7 @@ const FOREST_FRONTIER = {
   irrigationSpeedPercent: 125,
   pondWaterPerTile: 2,
   storeReach: 3,
+  moreGatesLevel: 5,
   gateOpenHour: 5.5,
   gateCloseHour: 18.5,
   marketOpenHour: 6.5,

@@ -52,10 +52,11 @@ export function gatePoint(gate: Opening, centre: Spot, along: number, out: numbe
   return gate.horizontal ? { x: gate.x + along, z: gate.z + o } : { x: gate.x + o, z: gate.z - along };
 }
 
-/** بوابة المدينة: الرئيسية الأقرب إلى مجمع الحكم وعندها زاوية طريق / The city's gate: the main one nearest the compound that has a road corner */
+/** بوابة المدينة: الرئيسية أمام واجهة المجمع، ثم الأقرب إليه، وعندها زاوية طريق / The city's gate: the main one the compound faces, then the nearest, with a road corner */
 export function cityGate(gates: string[], centre: Spot): Opening | null {
   const far = (o: Opening) => Math.hypot(o.x - centre.x, o.z - centre.z);
-  return gateOpenings([...gates].sort()).filter((o) => o.main && Number.isInteger(o.x) && Number.isInteger(o.z)).sort((a, b) => far(a) - far(b))[0] ?? null;
+  const behind = (o: Opening) => (o.horizontal && o.z < centre.z ? 0 : 1);
+  return gateOpenings([...gates].sort()).filter((o) => o.main && Number.isInteger(o.x) && Number.isInteger(o.z)).sort((a, b) => behind(a) - behind(b) || far(a) - far(b))[0] ?? null;
 }
 
 /** موضع كشك واتجاهه ونوعه؛ kind ترتيب نوعه / A stall's place, heading and kind; kind is its index */

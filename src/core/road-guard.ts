@@ -9,6 +9,12 @@ const GATE = 'gate:';
 const STEPS = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
 const cornersOf = (edge: string): string[] => edgeCorners(edge).map(([x, z]) => tileKey(x, z));
 
+/** زوايا البوابة وما يليها نحو المركز، حيث يصلها الطريق عبر ممر السور / A gate's corners and the ones past them toward the centre, where the road meets it across the wall's strip */
+function gateCorners(state: GameState, edge: string): string[] {
+  const inward = (at: number, centre: number) => (at > centre ? -1 : 1);
+  return edgeCorners(edge).flatMap(([x, z]) => [tileKey(x, z), edge[0] === 'h' ? tileKey(x, z + inward(z, state.settlement.z)) : tileKey(x + inward(x, state.settlement.x), z)]);
+}
+
 const gatesOf = (state: GameState, defs: GameDefinitions): PlacedRoad[] => {
   const ids = new Set(defs.buildings.filter((b) => b.model === 'gate').map((b) => b.id));
   return state.walls.filter((w) => ids.has(w.buildingId));
@@ -18,7 +24,7 @@ const gatesOf = (state: GameState, defs: GameDefinitions): PlacedRoad[] => {
 export function joinedPlaces(state: GameState, defs: GameDefinitions, now: number): Set<string> {
   const out = reachedBuildings(state, now);
   const joined = new Set([...connectedRoads(state, now, true)].flatMap(cornersOf));
-  for (const g of gatesOf(state, defs)) if (cornersOf(g.edge).some((k) => joined.has(k))) out.add(GATE + g.uid);
+  for (const g of gatesOf(state, defs)) if (gateCorners(state, g.edge).some((k) => joined.has(k))) out.add(GATE + g.uid);
   return out;
 }
 
@@ -132,7 +138,7 @@ export function layDetours(before: GameState, after: GameState, defs: GameDefini
   const byUid = new Map(after.buildings.map((b) => [b.uid, b]));
   const goalOf = (ids: readonly string[]): Goal => ({
     sides: new Set(ids.flatMap((id) => { const b = byUid.get(id); return b ? tileEdges(b.x, b.z) : []; })),
-    corners: new Set(ids.flatMap((id) => { const g = gates.get(id); return g ? cornersOf(g.edge) : []; })),
+    corners: new Set(ids.flatMap((id) => { const g = gates.get(id); return g ? gateCorners(after, g.edge) : []; })),
   });
   const withRoads = (edges: readonly string[]): GameState => ({
     ...after, roads: [...after.roads, ...edges.map((edge): PlacedRoad => ({ uid: `detour-${now.toString(36)}-${edge}`, buildingId: road.id, edge, startedAt: now, completesAt: now }))],

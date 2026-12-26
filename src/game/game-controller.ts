@@ -10,7 +10,9 @@ import { APP_CONFIG } from '../config/app.config';
 import {
   buildingAt, buildingStatus, checkMove, checkPlacement, cornerPath, costShare, depositAt, edgeTiles, housingCapacity, isRoad,
   autoRoadPath, capacityAt, edgeCorners, isSettlementTile, isUnderConstruction, isWall, netRates, placeWallPath, wallAt, nextStage, pathEdges, placeRoadPath, roadAt, stageById, surveyCost, tileKey, annexCost, knownDeposits, isTorch, movePercent, PAVING_MODELS, checkTorch, torchNear, torchPoint, wallLine, innerWalls,
+  hubCorners,
 } from '../core/economy';
+import { gateSpots, SIDE_NAMES, wholeGates } from '../core/main-gates';
 import { checkClearing, clearingParcel, expansionQuota, isForestMode, runningClearings, waterTiles } from '../core/frontier';
 import { canalNetwork, isCanal } from '../core/irrigation';
 import { governmentLevel, governmentLevelOf, levelOf, levelRow } from '../core/levels';
@@ -37,6 +39,7 @@ import { BuildingModels, partsFor } from '../world/building-models';
 import type { DragPoint, GameScene } from '../world/game-scene';
 import { GhostPreview } from '../world/ghost-preview';
 import { GridLines } from '../world/grid-lines';
+import { GateMarker } from '../world/gate-marker';
 import { RoadNetwork } from '../world/road-network';
 import { falajEdges, Waterways } from '../world/waterways';
 import { Animals, tileSpot } from '../world/animals';
@@ -89,6 +92,8 @@ const LINE_PICK_BESIDE_HOMES = 0.12;
 const GROWN_LEVEL = 3;
 /** عمق المدخل الخالي أمام البوابة الرئيسية وخلفها بالمربعات / How deep the clear approach is on each face of a main gate, in tiles */
 const GATE_APPROACH = 4;
+/** أبعد مسافة بالمربعات تلتقط عندها البوابة السور من الإصبع / How far from the finger a gate still snaps to the wall, in tiles */
+const GATE_SNAP = 3;
 /** دروب المستوطنة ضيقة متعرجة، ودروب القرية أوضح، وشوارع المدينة أعرض وأقوم / A settlement's tracks are narrow and winding, a village's clearer, a city's streets wider and straighter */
 const roadLook = (level: number) => (level < GROWN_LEVEL ? { roadWidth: 0.17, roadSway: 0.13 } : level < 6 ? { roadWidth: 0.23, roadSway: 0.1 } : { roadWidth: 0.27, roadSway: 0.06 });
 /** مدة ظهور أسماء المكامن بعد المسح / How long deposit names show after a survey */
@@ -112,6 +117,8 @@ type Mode =
   | { kind: 'move'; uid: string }
   /** نقل قطع مرسومة على الحواف بالسحب / Moving pieces drawn on edges, by dragging */
   | { kind: 'line'; edges: string[]; name: string }
+  /** بوابة رئيسية جديدة، أو نقل بوابة أضلاعها from / A new main gate, or moving the one whose edges are from */
+  | { kind: 'gate'; building: BuildingDef; from: string[] }
   /** وضع شعلة بالضغط على موضعها، أو نقل شعلة قائمة / Place a torch by tapping its spot, or move an existing one */
   | { kind: 'torch'; building: BuildingDef; movingUid?: string };
 
@@ -159,6 +166,7 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
   const planFills = Object.fromEntries(Object.entries(GROUPS).map(([group, { color }]) => [group, new TileSetFill(game.scene, world, Color3.FromHexString(color), 0.72, 0.16)])) as Record<Group, TileSetFill>;
   let planLabels: { name: string; x: number; z: number }[] = [];
   // ما لا يصح نقله إلى موضعه يظهر بالأحمر / Pieces that cannot move to their place show in red
+  const gateMarker = new GateMarker(game.scene, world);
   const barredPreview = new GridLines(game.scene, world, new Color3(1, 0.3, 0.25), 1, 0.34);
   // الطريق الترابي ترسمه خامة الأرض حين تتوفر / The dirt road is painted by the ground texture when available
   const roads = new RoadNetwork(game.scene, world, byId, game.dayNight.lights, roadLayout, game.ground ? new Set(['road', 'paved-road']) : new Set());
@@ -383,14 +391,15 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     showGrid();
     showBorders();
     grid.setVisible(gridAlways || next.kind !== 'idle');
-    buildBar.setArmed(next.kind === 'place' || next.kind === 'road' || next.kind === 'torch' ? next.building.id : null);
+    buildBar.setArmed(next.kind === 'place' || next.kind === 'road' || next.kind === 'torch' || next.kind === 'gate' ? next.building.id : null);
     roadPreview.clear();
     barredPreview.clear();
     movePreview.clear();
+    gateMarker.show([], true);
     for (const fill of Object.values(planFills)) fill.clear();
     planLabels = [];
     clearPreview();
-    game.setTileDrag(next.kind === 'road' ? gridDrawing(next.building) : next.kind === 'bulldoze' ? gridDrawing(null) : next.kind === 'line' ? lineDragging(next.edges, next.name) : null);
+    game.setTileDrag(next.kind === 'road' ? gridDrawing(next.building) : next.kind === 'bulldoze' ? gridDrawing(null) : next.kind === 'line' ? lineDragging(next.edges, next.name) : next.kind === 'gate' ? gateDrawing(next.from) : null);
     refreshAllowed();
   }
 
@@ -409,7 +418,7 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
 
   /** اختيار بطاقة: طريق للرسم، أو مبنى يُعاين على المربع المحدد أو ينتظر مربعًا / Card pick: a road to draw, or a building */
   function pickBuilding(b: BuildingDef): void {
-    if ((mode.kind === 'place' || mode.kind === 'road' || mode.kind === 'torch') && mode.building.id === b.id) return setMode({ kind: 'idle' });
+    if ((mode.kind === 'place' || mode.kind === 'road' || mode.kind === 'torch' || mode.kind === 'gate') && mode.building.id === b.id) return setMode({ kind: 'idle' });
     closeSelection();
     if (isTorch(b)) {
       setMode({ kind: 'torch', building: b });
@@ -419,6 +428,11 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     if (isCanal(b)) {
       setMode({ kind: 'road', building: b });
       toast.show(`اسحب على خطوط الشبكة من البئر نحو المزارع لشق ${b.name}؛ المزرعة التي تمسها قناة متصلة بالماء تُنتج أسرع`, 7000);
+      return;
+    }
+    if (b.model === 'gate') {
+      setMode({ kind: 'gate', building: b, from: [] });
+      toast.show(`اضغط على السور حيث تريد ${b.name}، ثم أكّد. لكل جهة بوابة رئيسية واحدة، ويُرصف طريق يصلها بالمركز`, 7000);
       return;
     }
     if (isRoad(b) || isWall(b)) {
@@ -484,7 +498,7 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     const wall = !!road && isWall(road);
     const edges = () => {
       const all = pathEdges(corners);
-      return road ? all : all.filter((e) => roadAt(session.state, e) || wallAt(session.state, e));
+      return road ? all : wholeGates(session.state, defs, all.filter((e) => roadAt(session.state, e) || wallAt(session.state, e)));
     };
     const show = () => roadPreview.showEdges(edges(), road ? new Color3(1, 0.85, 0.35) : new Color3(1, 0.35, 0.3));
     const reset = () => {
@@ -550,13 +564,47 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     };
   }
 
+  /**
+   * بوابة رئيسية بالضغط على السور أو السحب عليه: ضلعاها بالأخضر أو الأحمر، ومحورها بالأصفر، والثمن قبل التأكيد
+   * A main gate by tapping or dragging on the wall: its two edges in green or red, its axis in yellow, and the price before confirming
+   */
+  function gateDrawing(from: string[]) {
+    // أقرب موضع يصلح على السور إلى الإصبع / The nearest suitable place on the wall to the finger
+    const spots = gateSpots(session.state, defs);
+    let last: { x: number; z: number } | null = null;
+    const away = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
+    const show = (at: DragPoint) => {
+      const near = spots.map((s) => ({ s, d: away(s, at.corner) })).sort((a, b) => a.d - b.d)[0];
+      const corner = near && near.d <= GATE_SNAP ? near.s : at.corner;
+      // تُحسب الخطة مرة لكل موضع، لا مع كل حركة للإصبع / The plan is worked out once per place, not on every finger move
+      if (last?.x === corner.x && last.z === corner.z) return;
+      last = corner;
+      previewGate(corner, from);
+    };
+    gateMarker.show(from, true);
+    return { start: show, move: show, end() {} };
+  }
+
+  function previewGate(corner: { x: number; z: number }, from: string[]): void {
+    const plan = session.planGate(corner, Date.now(), from);
+    gateMarker.show(plan.edges, plan.ok);
+    roadPreview.showEdges(plan.axis);
+    const detail = [plan.axis.length ? `طريق ${formatNumber(plan.axis.length)} قطعة لوصلها` : 'موصولة بالمركز بطريق قائم', costText(plan.cost) || 'مجانًا'].join(' · ');
+    confirm.show(null, `${from.length ? 'نقل البوابة إلى الجهة' : 'بوابة الجهة'} ${SIDE_NAMES[plan.side]}`, plan.ok ? detail : plan.reason, plan.ok, () => {
+      const result = session.placeGate(corner, Date.now(), from);
+      toast.show(result.ok ? `${from.length ? 'نُقلت البوابة إلى' : 'بوابة رئيسية في'} الجهة ${SIDE_NAMES[plan.side]}` : result.reason);
+      if (result.ok) setMode({ kind: 'idle' });
+      refresh(true);
+    }, () => setMode({ kind: 'idle' }), 'اضغط موضعًا آخر على السور لتغييرها. لا يتغير شيء قبل التأكيد');
+  }
+
   // ===== التحديد والأوامر / Selection and commands =====
 
   game.onTileClick((tile, at, sight) => {
     if (mode.kind === 'torch') return previewTorch(mode.building, at, mode.movingUid);
     if (mode.kind === 'place') return previewBuild(mode.building, tile);
     if (mode.kind === 'move') return previewMove(mode.uid, tile);
-    if (mode.kind === 'road' || mode.kind === 'bulldoze' || mode.kind === 'line') return;
+    if (mode.kind === 'road' || mode.kind === 'bulldoze' || mode.kind === 'line' || mode.kind === 'gate') return;
     // السور يُختار من أي جزء يراه اللاعب منه، لا من أسفله فقط / A wall is picked by any part the player sees, not only its foot
     const seen = villageWall.pick(sight);
     const busy = !!buildingAt(session.state, tile.x, tile.z) || isSettlementTile(session.state, tile.x, tile.z);
@@ -633,15 +681,19 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     const rampart = isRampart(def);
     const other = rampart ? defs.buildings.find((b) => b.model === (def.model === 'gate' ? 'wall' : 'gate')) : undefined;
     const many = line.length > 1;
+    // البوابة وحدة واحدة: تُنقل على السور وتُزال كاملة / A gate is one unit: it moves along the wall and is removed whole
+    const gate = def.model === 'gate';
+    const whole = wholeGates(state, defs, [edge]);
     // الطريق الذي يصل مبنى أو بوابة لا يُعرض هدمه، ويُنقل مع بديل / A road joining a building or gate is never offered for demolition; it moves with an alternative
     const needed = new Set(session.neededRoads(line, Date.now()));
     const stays = needed.has(edge) || session.neededRoads([edge], Date.now()).length > 0;
     const removable = line.length - needed.size;
     const commands: ContextCommand[] = [
       ...(many ? [{ id: 'line-move', name: `نقل الخط (${formatNumber(line.length)})`, icon: 'move' }] : []),
-      { id: 'piece-move', name: many ? 'نقل القطعة' : 'نقل', icon: 'move' },
-      ...(stays ? [] : [{ id: 'piece-remove', name: many ? 'إزالة القطعة' : 'إزالة', icon: 'demolish' }]),
+      ...(gate ? (whole.length > 1 ? [{ id: 'gate-move', name: 'نقل البوابة', icon: 'move' }] : []) : [{ id: 'piece-move', name: many ? 'نقل القطعة' : 'نقل', icon: 'move' }]),
+      ...(stays ? [] : [{ id: 'piece-remove', name: gate ? 'إزالة البوابة' : many ? 'إزالة القطعة' : 'إزالة', icon: 'demolish' }]),
       ...(many && removable === line.length ? [{ id: 'line-remove', name: `إزالة الخط (${formatNumber(line.length)})`, icon: 'demolish' }] : []),
+      ...(gate && whole.length === 1 ? [{ id: 'gate-widen', name: 'توسيعها إلى رئيسية', icon: 'shield' }] : []),
       ...(other ? [{ id: 'wall-swap', name: `تحويل إلى ${other.name}`, icon: other.model === 'gate' ? 'shield' : 'build' }] : []),
       ...(rampart && isWallSpaced(defs) && session.planBorder(Date.now()).moved ? [{ id: 'wall-border', name: 'إلى الحدود الجديدة', icon: 'shield' }] : []),
     ];
@@ -650,9 +702,16 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
       radial.close();
       if (cmd.id === 'line-move' || cmd.id === 'piece-move') return setMode({ kind: 'line', edges: cmd.id === 'line-move' ? line : [edge], name: def.name });
       if (cmd.id === 'wall-border') return moveToBorder();
+      if (cmd.id === 'gate-move') return setMode({ kind: 'gate', building: def, from: whole });
+      if (cmd.id === 'gate-widen' || (cmd.id === 'wall-swap' && other?.model === 'gate')) {
+        setMode({ kind: 'gate', building: gate ? def : other!, from: [] });
+        // أي طرفي القطعة أصلح وسطًا للبوابة / Whichever end of the piece makes the better middle
+        const ends = edgeCorners(edge).map(([x, z]) => ({ x, z }));
+        return previewGate(ends.find((c) => session.planGate(c, Date.now()).ok) ?? ends[0], []);
+      }
       if (cmd.id === 'wall-swap' && other) {
-        const result = session.swapWall(edge, other, Date.now());
-        toast.show(result.ok ? `تحولت القطعة إلى ${other.name}` : result.reason);
+        const result = session.closeGate(edge, other, Date.now());
+        toast.show(result.ok ? `تحولت البوابة إلى ${other.name}` : result.reason);
       } else {
         const { removed } = session.demolishRoads(cmd.id === 'line-remove' ? line : [edge], Date.now());
         toast.show(`أُزيلت ${formatNumber(removed)} قطعة ${def.name}`);
@@ -1026,7 +1085,11 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     const all = [...new Set([...state.roads.map((r) => r.edge), ...gates.track])];
     const plaza = tileKey(settlementTile.x, settlementTile.z - (state.settlement.radius ?? 0));
     // الشارع الرئيسي حجري متصل من ساحة البوابة إلى ساحة الحكم، وما وراء البوابة درب ترابي / The main street is stone all the way from the gate's square to the compound's; past the gate it is a dirt track
-    for (const e of mainStreet(all, gates.corners, plaza)) if (!paved.has(e) && !around.has(e)) streets.push(e), paved.add(e);
+    // بوابات الجهات الأخرى يصل محورها إلى أقرب ضلع من المجمع / The other sides' gates have their axis meet the compound's nearest side
+    const front = cityGate(gateEdges(state), state.settlement);
+    const first = gates.corners.filter((k) => front && k === tileKey(front.x, front.z));
+    const others = gates.corners.filter((k) => !first.includes(k));
+    for (const e of new Set([...mainStreet(all, first, plaza), ...mainStreet(all, others, hubCorners(state))])) if (!paved.has(e) && !around.has(e)) streets.push(e), paved.add(e);
     const avenue = new Set(gates.track.filter((e) => !paved.has(e) && !around.has(e)));
     return {
       streets,

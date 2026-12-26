@@ -3,7 +3,7 @@
 
 import {
   advance, annexTile, checkAnnex, checkMove, checkPlacement, createInitialState, demolishBuilding, demolishRoads, moveBuilding,
-  checkTorch, checkWallSwap, moveTorch, swapWall, placeBuilding, placeRoadPath, placeTorch, placeWallPath, removeTorch, resumeAfterAbsence, surveyTile,
+  checkTorch, moveTorch, placeBuilding, placeRoadPath, placeTorch, placeWallPath, removeTorch, resumeAfterAbsence, surveyTile,
   type Check, type Resume, type RoadPathResult,
 } from '../core/economy';
 import { planCity, type CityPlan, type LayoutId } from '../core/city-planner';
@@ -15,6 +15,7 @@ import type { BuildingDef, Deposit, GameDefinitions, GameState, Tile, World } fr
 import { waterTheHomes } from '../core/village-water';
 import { moveLine, moveWallToBorder, type LinePlan } from '../core/line-move';
 import { guardRoads } from '../core/road-guard';
+import { closeGate, planGate, wholeGates, type GatePlan } from '../core/main-gates';
 import { layWallRoad } from '../core/wall-road';
 import { isRampart, spaceOldWall } from '../core/wall-spacing';
 import type { SaveService } from '../services/save-service';
@@ -81,7 +82,7 @@ export class GameSession {
   /** هدم الطرق والأسوار على حواف / Remove the roads and walls on edges */
   demolishRoads(edges: string[], now: number): { removed: number; needed: number } {
     this.tick(now);
-    const { free, needed } = guardRoads(this.current, this.defs, edges, now);
+    const { free, needed } = guardRoads(this.current, this.defs, wholeGates(this.current, this.defs, edges), now);
     const { state, removed } = demolishRoads(this.current, this.defs, free);
     this.current = state;
     if (removed) this.persist();
@@ -91,7 +92,7 @@ export class GameSession {
   /** ما يصل مبنى أو بوابة من هذه الحواف فلا يُهدم / Which of these edges join a building or gate, so they are not demolished */
   neededRoads(edges: string[], now: number): string[] {
     this.tick(now);
-    return guardRoads(this.current, this.defs, edges, now).needed;
+    return guardRoads(this.current, this.defs, wholeGates(this.current, this.defs, edges), now).needed;
   }
 
   /** مسح الموارد حول مربع؛ يعيد المكامن الجديدة أو سبب الرفض / Survey around a tile; returns new deposits or the refusal */
@@ -137,7 +138,7 @@ export class GameSession {
   /** خطة نقل قطع مرسومة، بلا تغيير شيء / A plan for moving drawn pieces, changing nothing */
   planLine(edges: readonly string[], by: { x: number; z: number }, now: number): LinePlan {
     this.tick(now);
-    return moveLine(this.current, this.defs, this.world, edges, by, now, this.pieceIds(now));
+    return moveLine(this.current, this.defs, this.world, wholeGates(this.current, this.defs, edges), by, now, this.pieceIds(now));
   }
 
   /** خطة نقل السور كله إلى حدود القرية / A plan for moving the whole wall to the village's border */
@@ -198,12 +199,27 @@ export class GameSession {
     return check;
   }
 
-  /** تحويل قطعة سور إلى بوابة أو العكس / Turn a wall piece into a gate or back */
-  swapWall(edge: string, to: BuildingDef, now: number): Check {
+  /** خطة بوابة رئيسية وسطها زاوية، بلا تغيير شيء؛ from أضلاع بوابة تُنقل / A plan for a main gate centred on a corner, changing nothing; from holds a moving gate's edges */
+  planGate(corner: { x: number; z: number }, now: number, from: readonly string[] = []): GatePlan {
     this.tick(now);
-    const check = checkWallSwap(this.defs, this.current, edge, to);
+    return planGate(this.current, this.defs, this.world, corner, now, this.pieceIds(now), from);
+  }
+
+  /** اعتماد بوابة بعد حسابها من جديد على الحالة الآن / Approve a gate, worked out again on the present state */
+  placeGate(corner: { x: number; z: number }, now: number, from: readonly string[] = []): Check {
+    const plan = this.planGate(corner, now, from);
+    if (!plan.ok) return { ok: false, reason: plan.reason };
+    this.current = plan.state;
+    this.persist();
+    return { ok: true };
+  }
+
+  /** تحويل بوابة كاملة إلى سور / Turn a whole gate into wall */
+  closeGate(edge: string, wall: BuildingDef, now: number): Check {
+    this.tick(now);
+    const { check, state } = closeGate(this.current, this.defs, edge, wall, now);
     if (check.ok) {
-      this.current = swapWall(this.current, this.defs, edge, to);
+      this.current = state;
       this.persist();
     }
     return check;
