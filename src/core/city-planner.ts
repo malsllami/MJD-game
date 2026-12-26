@@ -8,7 +8,8 @@ import {
 import { moveWallToBorder, villageTiles } from './line-move';
 import { isOutwork } from './outskirts';
 import { zoneTest } from './placement-guide';
-import { isWallRoad, reachedBuildings } from './wall-road';
+import { joinedPlaces } from './road-guard';
+import { isWallRoad } from './wall-road';
 import { borderEdges, isWallSpaced, touchesWall } from './wall-spacing';
 import type { BuildingDef, GameDefinitions, GameState, PlacedBuilding, PlacedRoad, World } from './types';
 
@@ -351,6 +352,6 @@ export function brokenPlan(before: GameState, after: GameState, defs: GameDefini
     if (!check.ok) return `${def.name}: ${check.reason}`;
     if (!hasRoadAccess(after, b.x, b.z, roads)) return `${def.name} يبقى بلا طريق في هذا النموذج`;
   }
-  const reached = reachedBuildings(after, now);
-  return [...reachedBuildings(before, now)].every((id) => reached.has(id)) ? '' : 'الخطة تقطع الطريق عن مبنى، فلم تُعتمد';
+  const joined = joinedPlaces(after, defs, now);
+  return [...joinedPlaces(before, defs, now)].every((id) => joined.has(id)) ? '' : 'الخطة تقطع الطريق عن مبنى أو بوابة، فلم تُعتمد';
 }

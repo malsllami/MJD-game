@@ -90,7 +90,7 @@ function settle(
   if (detour) {
     state = detour.state;
     for (const [id, n] of Object.entries(detour.cost)) cost[id] = (cost[id] ?? 0) + n;
-  } else if (!blocked.length) reason = 'يقطع الطريق عن مبانٍ ولا مسار بديل لها';
+  } else if (!blocked.length) reason = 'يقطع الطريق عن مبانٍ أو بوابة، ولا مسار بديل يصلها كلها';
   const shortage = missingResources(defs, before, cost);
   if (!reason && shortage) reason = `الموارد غير كافية؛ ينقص ${shortage}`;
   const resources = pay(before.resources, shortage ? {} : cost);

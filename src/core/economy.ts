@@ -371,26 +371,37 @@ export function roadAt(state: GameState, edge: string) {
 const TURN_COST = 0.6;
 
 /**
- * طريق تلقائي على حواف الشبكة من شبكة الطرق (أو زوايا مبنى الحكم) ينتهي على أحد أضلاع المربع: الأقصر مع أقل انعطافات؛
- * يمر بحواف يُسمح فيها بالطريق فقط، ويعيد الحواف الجديدة، أو [] إن كان المربع يطل على طريق، أو null إن تعذر الوصول
- * An automatic road on grid edges from the road network (or the government corners) ending on one of the tile's sides: the shortest with
- * the fewest turns; it uses only edges where the road is allowed, returning the new edges, [] when the tile already faces a road, or null if unreachable
- * avoid حواف لا يمر بها / avoid are edges it never takes
+ * أين يمر طريق تلقائي: allowed حواف داخل الدولة على أرض تسمح به وليست سورًا ولا قناة ولا من avoid، وwalled زوايا لا يعبرها لأنها جسم السور
+ * Where an automatic road may run: allowed are edges inside the nation on land that takes it, not a wall, a canal or in avoid; walled are corners it never crosses, being the wall's body
  */
-export function autoRoadPath(defs: GameDefinitions, world: World, state: GameState, road: BuildingDef, tile: { x: number; z: number }, now: number, avoid: ReadonlySet<string> = new Set()): string[] | null {
-  const network = connectedRoads(state, now, true);
-  if (hasRoadAccess(state, tile.x, tile.z, network)) return [];
-  const sides = new Set(tileEdges(tile.x, tile.z));
-  const starts = new Set(hubCorners(state));
-  for (const edge of network) for (const [x, z] of edgeCorners(edge)) starts.add(tileKey(x, z));
+export function roadPassage(defs: GameDefinitions, world: World, state: GameState, road: BuildingDef, avoid: ReadonlySet<string> = new Set()): { allowed: (edge: string) => boolean; walled: ReadonlySet<string> } {
   // البحث بلا تكلفة: التكلفة تُفحص عند الرسم / Search ignores cost: it is checked when laying
   const free = { ...state, resources: Object.fromEntries(Object.keys(road.cost).map((id) => [id, Infinity])) };
   // الطريق التلقائي يبقى داخل الدولة فيترك حواف الحدود للسور (الرسم اليدوي حر) / The automatic road stays inside the nation, leaving border edges to the wall (manual drawing is free)
   const owned = new Set(state.territory);
   const inside = (edge: string) => edgeTiles(edge).every(([x, z]) => owned.has(tileKey(x, z)));
-  const allowed = (edge: string) => !avoid.has(edge) && (!!roadAt(state, edge) || (inside(edge) && checkRoadEdge(defs, world, free, road, edge).ok));
-  // الطريق التلقائي يعبر السور من بوابته لا من جسمه / The automatic road crosses a wall through its gate, not its body
-  const blocked = new Set(state.walls.filter((w) => defs.buildings.find((b) => b.id === w.buildingId)?.model === 'wall').flatMap((w) => edgeCorners(w.edge).map(([x, z]) => tileKey(x, z))));
+  const standing = new Set(state.roads.map((r) => r.edge));
+  const wall = new Set(defs.buildings.filter((b) => b.model === 'wall').map((b) => b.id));
+  return {
+    allowed: (edge) => !avoid.has(edge) && (standing.has(edge) || (inside(edge) && checkRoadEdge(defs, world, free, road, edge).ok)),
+    // يعبر السور من بوابته لا من جسمه / It crosses a wall through its gate, not its body
+    walled: new Set(state.walls.filter((w) => wall.has(w.buildingId)).flatMap((w) => edgeCorners(w.edge).map(([x, z]) => tileKey(x, z)))),
+  };
+}
+
+/**
+ * طريق تلقائي على حواف الشبكة من شبكة الطرق (أو زوايا مبنى الحكم) ينتهي على أحد أضلاع المربع: الأقصر مع أقل انعطافات؛
+ * يمر بحواف يُسمح فيها بالطريق فقط، ويعيد الحواف الجديدة، أو [] إن كان المربع يطل على طريق، أو null إن تعذر الوصول
+ * An automatic road on grid edges from the road network (or the government corners) ending on one of the tile's sides: the shortest with
+ * the fewest turns; it uses only edges where the road is allowed, returning the new edges, [] when the tile already faces a road, or null if unreachable
+ */
+export function autoRoadPath(defs: GameDefinitions, world: World, state: GameState, road: BuildingDef, tile: { x: number; z: number }, now: number): string[] | null {
+  const network = connectedRoads(state, now, true);
+  if (hasRoadAccess(state, tile.x, tile.z, network)) return [];
+  const sides = new Set(tileEdges(tile.x, tile.z));
+  const starts = new Set(hubCorners(state));
+  for (const edge of network) for (const [x, z] of edgeCorners(edge)) starts.add(tileKey(x, z));
+  const { allowed, walled: blocked } = roadPassage(defs, world, state, road);
   // بحث بأقل كلفة على (الزاوية، الاتجاه): خطوة = 1، وانعطاف = TURN_COST / A least-cost search over (corner, direction): a step is 1, a turn TURN_COST
   type Node = { corner: string; dir: number; cost: number; prev: Node | null; edge: string | null };
   const open: Node[] = [...starts].map((corner) => ({ corner, dir: -1, cost: 0, prev: null, edge: null }));
