@@ -16,7 +16,7 @@ export interface DayHours {
 }
 
 /** مدة حركة المصراعين، وأقصى انتظار للعائدين بعد موعد الإغلاق، ومدة الدخول من فتحة الحراسة / How long the leaves swing, the longest wait for those returning after closing time, and the time to pass the wicket */
-export const SWING = 0.12;
+export const SWING = 0.25;
 export const GRACE = 0.5;
 export const WICKET = 0.12;
 /** ما يحتاجه آخر عابر ليبتعد عن المصراعين / What the last one through needs to get clear of the leaves */
@@ -34,7 +34,7 @@ const HAUL_FROM = 2.5;
 /** أقصى تأخر لخروج العامل بعد فتح البوابة / The latest a worker leaves after the gate opens */
 const LAST_OUT = 2;
 /** موعد خروج كل مهنة بعد فتح البوابة / When each trade goes out after the gate opens */
-const TRADE_DELAY: Record<string, number> = { farmer: 0, herder: 0.2, carpenter: 0.45, miner: 0.85, smith: 1.15 };
+const TRADE_DELAY: Record<string, number> = { farmer: 0, shepherd: 0.15, herder: 0.2, carpenter: 0.45, miner: 0.85, smith: 1.15 };
 const OTHER_DELAY = 0.6;
 /** الفاصل بين عمال المبنى الواحد، وتفاوت كل عامل / The gap between one building's workers, and each worker's own variation */
 const SLOT_GAP = 0.07;

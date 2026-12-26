@@ -62,6 +62,7 @@ export function createHud(root: HTMLElement, defs: GameDefinitions, actions: Hud
       <div class="more-row">
         <button type="button" class="icon-btn" data-action="rot-l" aria-label="تدوير لليسار" title="تدوير">${icon('rotl')}</button>
         <button type="button" class="icon-btn" data-action="rot-r" aria-label="تدوير لليمين" title="تدوير">${icon('rotr')}</button>
+        <button type="button" class="icon-btn" data-action="toggle-sound" aria-label="تشغيل الأصوات أو كتمها" title="الأصوات">${icon('sound')}</button>
         <button type="button" class="text-btn" data-action="new-nation">دولة جديدة</button>
       </div>
     </section>
@@ -83,6 +84,7 @@ export function createHud(root: HTMLElement, defs: GameDefinitions, actions: Hud
         <button type="button" class="icon-btn" data-action="toggle-deposits" aria-label="إظهار المكامن المكتشفة أو إخفاؤها" aria-pressed="false" title="المكامن">${icon('stone')}</button>
         <button type="button" class="icon-btn" data-action="toggle-grid" aria-pressed="false" aria-label="إظهار شبكة المربعات أو إخفاؤها" title="الشبكة">${icon('grid')}</button>
         <button type="button" class="icon-btn" data-action="bulldoze" aria-label="هدم الطرق" title="هدم الطرق">${icon('demolish')}</button>
+        <button type="button" class="icon-btn" data-action="toggle-sound" aria-label="تشغيل الأصوات أو كتمها" title="الأصوات">${icon('sound')}</button>
       </div>
     </div>
 

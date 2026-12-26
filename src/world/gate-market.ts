@@ -19,7 +19,7 @@ export interface StallState {
 
 /** حجم الكشك قريبًا وبعيدًا، والمسافة التي يكبر بينها بالمربعات، ودرجات الحجم / A stall's size near and far, the camera distances it grows between in tiles, and the size steps */
 const NEAR_SIZE = 1.2;
-const FAR_SIZE = 1.65;
+const FAR_SIZE = 1.5;
 const GROW_FROM = 6;
 const GROW_TO = 14;
 const SIZE_STEPS = 20;

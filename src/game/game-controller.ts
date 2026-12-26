@@ -23,6 +23,7 @@ import { sampleHeight, tileAtPoint, worldHalfExtents } from '../core/world-gen';
 import { BuildBar } from '../ui/build-bar';
 import { ConfirmBar } from '../ui/confirm-bar';
 import { createHud, renderCivic, renderClock, renderResources, toggleDockPanel } from '../ui/hud';
+import { icon } from '../ui/icons';
 import { MinistriesPanel } from '../ui/ministries-panel';
 import { Minimap } from '../ui/minimap';
 import { RadialMenu, type RadialContent } from '../ui/radial-menu';
@@ -37,11 +38,12 @@ import { GhostPreview } from '../world/ghost-preview';
 import { GridLines } from '../world/grid-lines';
 import { RoadNetwork } from '../world/road-network';
 import { falajEdges, Waterways } from '../world/waterways';
-import { Animals } from '../world/animals';
+import { Animals, tileSpot } from '../world/animals';
 import { createSettlementModel } from '../world/settlements';
 import { Thumbnails } from '../world/thumbnails';
 import { TileSetFill } from '../world/tile-set-fill';
 import { TileSetOutline } from '../world/tile-set-outline';
+import { CitySounds } from '../audio/city-sounds';
 import { Carts } from '../world/carts';
 import { CityDay } from '../world/city-day';
 import { People } from '../world/people';
@@ -142,7 +144,6 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
   const waterways = new Waterways(game.scene, world, defs, byId, game.shadows, roadLayout);
   const villageWall = new VillageWall(game.scene, world, byId, game.dayNight.lights, game.shadows);
   drawWater(game.scene, world, game.shadows);
-  const animals = new Animals(game.scene, world, game.library, game.shadows);
   const models = new BuildingModels(
     game.scene, world, game.library, byId, game.shadows,
     (mesh, placed) => game.registerPickable(mesh, tileAt(placed.x, placed.z)),
@@ -154,7 +155,29 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     setShops: (open) => models.setShops(open),
   });
   const people = new People(game.scene, world, game.maxPeople, game.shadows, cityDay, { headingOf: (uid) => models.headingOf(uid), lookouts: (x, z) => villageWall.lookouts(x, z) });
+  const animals = new Animals(game.scene, world, game.library, game.shadows, cityDay, (plan, where) => people.onRoute(plan, where));
   const carts = new Carts(game.scene, world, game.library, game.shadows, roadLayout, cityDay);
+  // أصوات المدينة الخافتة تتبع ما يظهر قرب الكاميرا / The city's quiet sounds follow what appears near the camera
+  const sounds = new CitySounds(cityDay.hours, () => {
+    const { target, radius } = game.camera.camera;
+    const now = Date.now();
+    const middle = (b: { x: number; z: number }) => ({ x: b.x + 0.5, z: b.z + 0.5 });
+    const { buildings } = session.state;
+    const trading = cityDay.shopsOpen ? buildings.filter((b) => b.buildingId === defs.world.marketBuilding && now >= b.completesAt).map(middle) : [];
+    return {
+      hour: cityDay.hour, focus: tileSpot(world, target), distance: radius / world.settings.tileSize,
+      markets: [...cityDay.openStalls, ...trading], carts: carts.moving.map((p) => tileSpot(world, p)), flocks: animals.places,
+      sites: buildings.filter((b) => now < b.completesAt || (b.upgradeCompletesAt ?? 0) > now).map(middle),
+      gate: cityDay.gate ? { at: cityDay.gate.opening, open: cityDay.gateState.open } : null,
+    };
+  });
+  /** زر الصوت يُظهر حاله / The sound button shows its state */
+  const showSound = (on: boolean): void =>
+    root.querySelectorAll('[data-action="toggle-sound"]').forEach((b) => {
+      b.setAttribute('aria-pressed', String(!on));
+      b.innerHTML = icon(on ? 'sound' : 'mute');
+    });
+  showSound(sounds.on);
   const nature = game.nature;
   const ghost = new GhostPreview(game.scene, world, game.library);
   const confirm = new ConfirmBar(hud.confirm, (p) => game.project(p));
@@ -760,6 +783,10 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
       root.querySelector('[data-action="toggle-grid"]')?.setAttribute('aria-pressed', String(gridAlways));
       grid.setVisible(gridAlways || mode.kind !== 'idle');
       toast.show(gridAlways ? 'شبكة المربعات ظاهرة دائمًا' : 'الشبكة تظهر عند البناء ورسم الطرق فقط');
+    } else if (action === 'toggle-sound') {
+      const on = sounds.toggle();
+      showSound(on);
+      toast.show(on ? 'الأصوات تعمل' : 'الأصوات مكتومة');
     } else if (action === 'toggle-deposits') {
       depositsAlways = !depositsAlways;
       root.querySelector('[data-action="toggle-deposits"]')?.setAttribute('aria-pressed', String(depositsAlways));
@@ -900,7 +927,8 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     // مربع الطريق بين القرية والسور خالٍ من النخيل / The road tile between the village and the wall is free of palms
     const owned = new Set(state.territory);
     const verge = isWallSpaced(defs) ? [...wallReach(state.territory)].filter((k) => !owned.has(k)) : [];
-    for (const k of [...gates.clear, ...squareKeys, ...verge, ...cityDay.marketTiles, ...(mainGate ? gateView(mainGate, state.settlement) : [])]) cleared.add(k);
+    const pastures = cityDay.grazing(state.buildings.filter((b) => { const d = byId.get(b.buildingId); return d?.profession === 'herder' && d.workers > 0; }).length);
+    for (const k of [...gates.clear, ...squareKeys, ...verge, ...pastures.tiles, ...cityDay.marketTiles, ...(mainGate ? gateView(mainGate, state.settlement) : [])]) cleared.add(k);
     // صخور المكامن التي انتقلت خارج السور لا تبقى داخله، وأشجارها تبقى خضرة / Rocks of deposits moved outside the wall do not stay inside; their trees remain as greenery
     for (const d of world.deposits) if (d.resourceId !== 'wood' && state.movedDeposits?.includes(d.id)) for (const k of d.tiles) cleared.add(k);
     nature.hide(cleared);
@@ -921,7 +949,7 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
       canals: canals.filter((e) => !falaj.has(e)),
       falaj: [...falaj],
       streams: state.walls.filter((w) => model(w.buildingId) === 'stream').map((w) => w.edge),
-      green: greenSpots(state),
+      green: [...greenSpots(state), ...pastures.spots.map((p) => ({ ...p, r: 1.5 }))],
       paving: [...(mainGate ? gatePaving(mainGate, state.settlement) : []), ...(compoundGround.paving ?? []), ...pavedForecourt(governmentLevelOf(defs, state)), ...stone.map((b) => ({ x0: b.x + 0.04, z0: b.z + 0.04, x1: b.x + 0.96, z1: b.z + 0.96 }))],
     });
     syncSettlement();

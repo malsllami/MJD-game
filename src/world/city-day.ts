@@ -7,6 +7,7 @@ import { dayHours, DayRoster, gateAt, marketOpenAt, pacePerHour, planDay, whereI
 import { connectedRoads, staffingAt, tileKey } from '../core/economy';
 import { cityGate, gatePoint, isClear, marketTrips, outwardOf, stallSites, WAITING, type Obstacles, type Opening, type Spot, type StallSite } from '../core/gate-plan';
 import { enclosedTiles } from '../core/outskirts';
+import { flockTrips, pasturesFor, pastureTiles, SHEPHERD } from '../core/pasture';
 import type { GameDefinitions, GameState, World } from '../core/types';
 import { GateMarket } from './gate-market';
 
@@ -40,6 +41,8 @@ export class CityDay {
   private readonly market: GateMarket;
   private stalls: { site: StallSite; clear: boolean }[] = [];
   private waiting: StallSite | null = null;
+  /** مراعٍ خالية أمام البوابة / Clear pastures before the gate */
+  private pastures: Spot[] = [];
   private placed = '';
   private state: GateState = { state: 'open', open: 1 };
   /** بوابة المدينة، أو null بلا بوابة رئيسية / The city's gate, or null without a main gate */
@@ -86,6 +89,28 @@ export class CityDay {
     return { workers: up.filter((p) => !trading(p)), traders: up.filter(trading) };
   }
 
+  /** راعي كل حظيرة وقطيعها، بمعرف الحظيرة / Each barn's shepherd leading its flock, by the barn's id */
+  get shepherds(): Map<string, Commuter> {
+    return new Map(this.roster.all.filter((p) => p.trade === SHEPHERD).map((p) => [p.buildingUid, p]));
+  }
+
+  /** محلات السوق المركزي مفتوحة الآن / The central market's shops are open now */
+  get shopsOpen(): boolean {
+    return marketOpenAt(this.hour, this.hours);
+  }
+
+  /** مواضع الأكشاك التي يتنقل بينها الزوار / The stalls visitors move between */
+  get openStalls(): StallSite[] {
+    const { hour, hours } = this;
+    return this.stalls.filter((s, i) => s.clear && marketOpenAt(hour, hours, i)).map((s) => s.site);
+  }
+
+  /** المراعي المستعملة: يُزال نخيلها وتخضرّ أرضها / Pastures in use: cleared of palms and greened */
+  grazing(barns: number): { tiles: string[]; spots: Spot[] } {
+    const spots = this.pastures.slice(0, barns);
+    return { spots, tiles: spots.flatMap(pastureTiles) };
+  }
+
   /** عدد المارة من السكان حسب الوقت / The number of walkers from the residents, by time of day */
   walkers(residents: number): number {
     const { hour, hours } = this;
@@ -113,6 +138,7 @@ export class CityDay {
     // المربط بمحاذاة الطريق / The hitching rail runs beside the road
     const site = rest && opening ? { ...rest, yaw: (opening.horizontal ? Math.PI / 2 : 0) + (outwardOf(opening, settlement) > 0 ? 0 : Math.PI), kind: 0 } : null;
     this.waiting = site && isClear(site, obstacles) ? site : null;
+    this.pastures = opening ? pasturesFor(opening, settlement, obstacles) : [];
     this.turn();
   }
 
@@ -132,7 +158,10 @@ export class CityDay {
 
     const employed = [...staffingAt(state, defs, now).values()].reduce((n, s) => n + s.assigned, 0);
     const open = this.stalls.filter((s) => s.clear).map((s) => s.site);
-    const trips = [...commutes(state, defs, now), ...clearingTrips(state, defs, now), ...(this.gate ? marketTrips(state, links, this.gate.opening, open, state.population - employed) : [])];
+    const flocks = this.gate ? flockTrips(state, defs, now, links, this.gate.opening, this.pastures) : [];
+    // الراعي هو العامل الأول في حظيرته، فلا يظهر مرتين / The shepherd is the barn's first worker, so they are not shown twice
+    const leading = new Set(flocks.map((f) => `${f.buildingUid}:0`));
+    const trips = [...flocks, ...commutes(state, defs, now).filter((t) => !leading.has(t.id)), ...clearingTrips(state, defs, now), ...(this.gate ? marketTrips(state, links, this.gate.opening, open, state.population - employed) : [])];
     this.roster.sync(trips.flatMap((t) => planDay(t, hours, this.walkPace) ?? []), this.hour);
     this.caravan = this.gate ? this.wayIn(state, links, now) : null;
   }
@@ -144,7 +173,7 @@ export class CityDay {
     const inner = roadRoute(links, [tileKey(gate.opening.x, gate.opening.z)], [market ?? gatheringPlace(state)]);
     if (!inner || inner.length < 2) return null;
     const [along, out] = WAITING;
-    const outer = [gate.at(0, CARAVAN_START), gate.at(0, out + 1), gate.at(along * 0.45, out), gate.at(0, out - 1)];
+    const outer = [gate.at(0, CARAVAN_START), gate.at(0, out + 1), gate.at(along * 0.4, out), gate.at(0, out - 1)];
     const city = inner.map((k) => { const [x, z] = k.split(',').map(Number); return { x, z }; });
     const length = (points: Spot[]) => points.slice(1).reduce((n, p, i) => n + Math.hypot(p.x - points[i].x, p.z - points[i].z), 0);
     return { points: [...outer, ...city], toWait: length(outer.slice(0, 3)), toGate: length([...outer.slice(2), city[0]]), toMarket: length(city) };

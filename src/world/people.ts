@@ -9,12 +9,14 @@ import {
 } from '@babylonjs/core';
 import { styleOf } from '../assets/catalog';
 import { castWithin, whereIs, type Whereabouts } from '../core/day-cycle';
-import type { Spot } from '../core/gate-plan';
+import { basket } from '../assets/oasis-shapes';
+import { BUYER_AT, type Spot } from '../core/gate-plan';
 import type { GameDefinitions, GameState, World } from '../core/types';
 import { sampleHeight, tileCenter, worldHalfExtents } from '../core/world-gen';
 import { WALK_SPEED, type CityDay, type CityGate, type Commuter } from './city-day';
+import { shapeMesh } from './oasis-mesh';
 import type { RoadLayout } from './road-layout';
-import { WICKET_ALONG } from './village-wall';
+import { pusherAt, WICKET_ALONG } from './village-wall';
 import { TILE_METRES } from '../assets/village-kit';
 
 const PEOPLE = `${import.meta.env.BASE_URL}models/people/`;
@@ -64,7 +66,7 @@ const CLOTH_TINTS: [number, number, number][] = [[12, 11.5, 10], [7.5, 5.8, 4], 
 const HAIR_COLORS = ['#2a1d14', '#3d2a1c', '#5a3b22', '#1a1512', '#6b3a20'];
 
 /** مهنة ظاهرة: حركاتها ومظاهر من يعمل بها / A visible trade: its animations and the looks of those who work it */
-type Role = 'farmer' | 'woodcutter' | 'smith' | 'miner' | 'trader' | 'herder' | 'laborer' | 'visitor' | 'guard' | 'walker';
+type Role = 'farmer' | 'woodcutter' | 'smith' | 'miner' | 'trader' | 'herder' | 'shepherd' | 'laborer' | 'visitor' | 'guard' | 'walker';
 const WALK = 'Walk_Carry_Loop';
 const STAND = 'Idle_FoldArms_Loop';
 const UNLOAD = 'Chest_Open';
@@ -78,12 +80,13 @@ const ROLES: Record<Role, { anims: string[]; looks: Look[] }> = {
   // التاجر يعرض بضاعته ويساوم ويتذوق / The trader shows goods, haggles and tastes
   trader: { anims: [STAND, 'Yes', 'Consume'], looks: ['male_ranger', 'female_ranger'] },
   herder: { anims: ['Farm_Watering', 'Yes'], looks: ['male_ranger', 'female_peasant'] },
+  shepherd: { anims: [STAND, 'Yes'], looks: ['male_ranger'] },
   laborer: { anims: ['Chest_Open', STAND], looks: ['male_peasant', 'female_peasant'] },
   visitor: { anims: [STAND, 'Yes'], looks: ['male_peasant', 'female_peasant', 'female_ranger'] },
   guard: { anims: [STAND], looks: ['male_ranger'] },
   walker: { anims: [WALK], looks: ['male_peasant', 'female_peasant', 'male_ranger', 'female_ranger'] },
 };
-const TRADE_ROLES: Record<string, Role> = { farmer: 'farmer', carpenter: 'woodcutter', smith: 'smith', miner: 'miner', trader: 'trader', herder: 'herder', vendor: 'trader', visitor: 'visitor' };
+const TRADE_ROLES: Record<string, Role> = { farmer: 'farmer', carpenter: 'woodcutter', smith: 'smith', miner: 'miner', trader: 'trader', herder: 'herder', shepherd: 'shepherd', vendor: 'trader', visitor: 'visitor' };
 
 /** أنماط يعمل أهلها داخل المربع لأنها مفتوحة؛ والبقية حول الجدران / Styles worked inside the tile since they are open; the rest around the walls */
 const OPEN_WORK = new Set(['field', 'quarry']);
@@ -135,6 +138,8 @@ interface Actor {
   to: string;
   t: number;
   crate: TransformNode | null;
+  /** في السوق: يحضر بضاعة أو يحمل ما اشتراه / At the market: fetching goods, or carrying what they bought */
+  errand: 'none' | 'fetch' | 'bring';
 }
 
 /** بُعد البحث عن غابة حول معسكر الحطابين بالمربعات / How far around a lumber camp to look for forest, in tiles */
@@ -302,7 +307,7 @@ export class People {
     const hair = Math.floor(Math.random() * HAIR_COLORS.length);
     for (const m of meshes) if (m.material?.name.startsWith('M_Hair')) m.material = this.hairMaterial(m.material as PBRMaterial, hair);
     const actor: Actor = {
-      look, root, eyes: meshes.filter((m) => /eye|brow/i.test(m.material?.name ?? '')), hair: meshes.filter((m) => /hair/i.test(m.material?.name ?? '')), groups: new Map(), bones, rest, playing: '', shown: true, lag: 0, job: null, spot: Vector3.Zero(), next: null, timer: 0, from: '', to: '', t: 0, crate: null, settled: false, working: false, leaving: false,
+      look, root, eyes: meshes.filter((m) => /eye|brow/i.test(m.material?.name ?? '')), hair: meshes.filter((m) => /hair/i.test(m.material?.name ?? '')), groups: new Map(), bones, rest, playing: '', shown: true, lag: 0, job: null, spot: Vector3.Zero(), next: null, timer: 0, from: '', to: '', t: 0, crate: null, settled: false, working: false, leaving: false, errand: 'none',
     };
     root.setEnabled(false);
     this.actors.push(actor);
@@ -325,6 +330,17 @@ export class People {
   /** صندوق بين يدي الشخص بوحدات المتر (الشخص متجه نحو +z) / A crate in the person's hands in metres (the person faces +z) */
   private holdCrate(actor: Actor): void {
     if (actor.crate || !this.crate) return;
+    const role = actor.job?.role;
+    if (role === 'trader' || role === 'visitor') {
+      // أهل السوق يحملون سلالًا ملآنة / Market people carry full baskets
+      const goods = shapeMesh(this.scene, 'shapes:carried-basket', basket(0, 0, CARRIED_GOODS, 0.75));
+      goods.parent = actor.root;
+      goods.position.set(0, 0.86, 0.36);
+      goods.isPickable = false;
+      this.shadows?.addShadowCaster(goods);
+      actor.crate = goods;
+      return;
+    }
     const crate = this.crate.instantiateModelsToScene((n) => n, false).rootNodes[0] as TransformNode;
     crate.parent = actor.root;
     // ضرب المقياس لا استبداله، حتى يبقى تصحيح اتجاه glTF / Multiply the scale rather than replace it, keeping glTF's handedness fix
@@ -351,6 +367,7 @@ export class People {
     actor.settled = false;
     actor.working = false;
     actor.next = null;
+    actor.errand = 'none';
     if (job.role === 'walker') {
       actor.from = corners[Math.floor(Math.random() * corners.length)];
       actor.to = this.pickCorner(actor.from, null);
@@ -445,16 +462,12 @@ export class People {
     return new Vector3(c.x + (Math.random() - 0.5) * s * 0.6, 0, c.z + (Math.random() - 0.5) * s * 0.6);
   }
 
-  /** من يعمل حول المبنى يواجهه، والبائع يواجه ممر البوابة / Those working around a building face it, and a vendor faces the gate lane */
+  /** من يعمل حول المبنى يواجهه / Those working around a building face it */
   private facing(job: Job, at: Vector3): Vector3 | undefined {
-    if (job.area !== 'around' && job.area !== 'exact') return undefined;
+    if (job.area !== 'around') return undefined;
     const { work } = job.plan!;
     const c = tileCenter(this.world, work.x, work.z);
-    const gate = this.day.gate?.opening;
-    if (job.area === 'around' || !gate) return new Vector3(c.x - at.x, 0, c.z - at.z);
-    const s = this.world.settings.tileSize;
-    const toLane = gate.horizontal ? new Vector3((gate.x - work.x - 0.5) * s, 0, 0) : new Vector3(0, 0, (gate.z - work.z - 0.5) * s);
-    return job.role === 'visitor' ? toLane.scale(-1) : toLane;
+    return new Vector3(c.x - at.x, 0, c.z - at.z);
   }
 
   private place(actor: Actor, p: Vector3, facing?: Vector3): void {
@@ -549,8 +562,14 @@ export class People {
       return this.play(actor, STAND);
     }
     const { state, open } = day.gateState;
-    const [along, out] = state === 'open' && open >= 1 ? [0.45, 0.46] : state === 'closed' ? [0.4, -0.3] : [0.24, -0.2];
-    if (this.follow(actor, this.ground(day.gate.at(side * along, out)), dt)) this.play(actor, WALK);
+    const push = pusherAt(open);
+    const [along, out] = state === 'open' && open >= 1 ? [0.5, 0.46] : state === 'closed' ? [0.4, -0.3] : [push.along / TILE_METRES, push.out / TILE_METRES];
+    const walking = this.follow(actor, this.ground(day.gate.at(side * along, out)), dt);
+    // كل حارس يدفع مصراعه خطوة خطوة ما دام يتحرك / Each guard pushes their leaf step by step while it moves
+    if (open > 0 && open < 1) {
+      actor.root.rotation.y = Math.atan2(outward.x, outward.z);
+      this.play(actor, WALK);
+    } else if (walking) this.play(actor, WALK);
     else {
       actor.root.rotation.y = Math.atan2(outward.x, outward.z);
       this.play(actor, STAND);
@@ -565,6 +584,7 @@ export class People {
   private commute(actor: Actor, job: Job, plan: Commuter, where: Whereabouts, dt: number): void {
     if (where.at === 'home') return;
     if (where.at === 'work') {
+      if (job.area === 'exact') return this.trade(actor, job, dt);
       this.carry(actor, false);
       return this.labour(actor, job, dt);
     }
@@ -572,7 +592,8 @@ export class People {
     actor.next = null;
     const resting = (where.at === 'back' || where.at === 'haul') && where.resting;
     // البائع يحمل بضاعته ذهابًا وعودة، والعامل يعود بما جمعه / A vendor carries the goods both ways, a worker returns with what was gathered
-    this.carry(actor, plan.trade !== 'visitor' && (where.at === 'out' ? plan.trade === 'vendor' : where.at === 'wicket' || where.loaded));
+    // والزائر يعود بما اشتراه، والراعي يداه خاليتان / A visitor returns with their shopping, and a shepherd's hands are free
+    this.carry(actor, plan.trade !== 'shepherd' && (where.at === 'out' ? plan.trade === 'vendor' : where.at === 'wicket' || where.loaded));
     const { at, dir } = this.onRoute(plan, where);
     this.follow(actor, at, dt, dir);
     this.play(actor, resting ? UNLOAD : WALK);
@@ -593,12 +614,61 @@ export class People {
       return this.play(actor, this.workAnim(job));
     }
     actor.timer -= dt;
-    if (actor.timer > 0) return;
-    if (job.area === 'exact') {
-      actor.timer = 4 + Math.random() * 6;
-      return this.play(actor, this.workAnim(job));
+    if (actor.timer <= 0) actor.next = this.spotIn(job);
+  }
+
+  /**
+   * أهل السوق: البائع يساوم وراء طاولته، ثم يحضر سلة من خلف كشكه ويضعها؛ والزائر يساوم أمام كشك ثم يحمل ما اشتراه إلى كشك آخر
+   * Market people: a vendor haggles behind the table, then fetches a basket from behind the stall and sets it down; a visitor haggles at a stall, then carries the shopping to another
+   */
+  private trade(actor: Actor, job: Job, dt: number): void {
+    if (!actor.working) {
+      actor.working = true;
+      actor.errand = 'none';
+      actor.next = this.spotIn(job);
     }
-    actor.next = this.spotIn(job);
+    this.carry(actor, actor.errand === 'bring');
+    if (actor.next) {
+      if (this.follow(actor, actor.next, dt, undefined, 0.6)) return this.play(actor, WALK);
+      actor.spot = actor.next;
+      actor.next = null;
+      const fetching = actor.errand === 'fetch';
+      const setting = actor.errand === 'bring' && job.role === 'trader';
+      actor.timer = fetching || setting ? 1.6 : 5 + Math.random() * 7;
+      if (!fetching) this.place(actor, actor.spot, this.stallFacing(job, actor.spot));
+      if (setting) actor.errand = 'none';
+      return this.play(actor, fetching || setting ? UNLOAD : this.workAnim(job));
+    }
+    actor.timer -= dt;
+    if (actor.timer > 0) return;
+    if (job.role === 'visitor') {
+      const stalls = this.day.openStalls;
+      const stall = stalls[Math.floor(Math.random() * stalls.length)];
+      actor.errand = 'bring';
+      if (stall) actor.next = this.ground({ x: stall.x + Math.sin(stall.yaw) * BUYER_AT + (Math.random() - 0.5) * CROWDING, z: stall.z + Math.cos(stall.yaw) * BUYER_AT + (Math.random() - 0.5) * CROWDING });
+      else actor.timer = 3;
+      return;
+    }
+    if (actor.errand === 'fetch') {
+      actor.errand = 'bring';
+      actor.next = this.spotIn(job);
+    } else if (Math.random() < FETCHING) {
+      actor.errand = 'fetch';
+      const back = this.stallFacing(job, actor.spot) ?? Vector3.Zero();
+      actor.next = actor.spot.subtract(back.normalizeToNew().scale(this.world.settings.tileSize * STOCK_BEHIND));
+    } else {
+      actor.timer = 3 + Math.random() * 5;
+      this.play(actor, this.workAnim(job));
+    }
+  }
+
+  /** البائع يواجه ممر السوق، والزائر يواجه الكشك / A vendor faces the market lane, a visitor the stall */
+  private stallFacing(job: Job, at: Vector3): Vector3 | undefined {
+    const gate = this.day.gate?.opening;
+    if (!gate) return undefined;
+    const middle = this.ground(gate);
+    const toLane = gate.horizontal ? new Vector3(middle.x - at.x, 0, 0) : new Vector3(0, 0, middle.z - at.z);
+    return job.role === 'visitor' ? toLane.scale(-1) : toLane;
   }
 
   /** يلحق بموضع محسوب مشيًا، أو يُنقل إليه إن لم يستقر بعد أو كان بعيدًا؛ يعيد true ما دام يمشي / Follows a computed place on foot, or jumps there when new or far off; returns true while walking */
@@ -623,8 +693,8 @@ export class People {
     actor.crate?.setEnabled(loaded);
   }
 
-  /** الموضع والاتجاه على مسار صاحب الخطة / The place and direction on a commuter's route */
-  private onRoute(plan: Commuter, where: Exclude<Whereabouts, { at: 'home' | 'work' }>): { at: Vector3; dir: Vector3 } {
+  /** الموضع والاتجاه على مسار صاحب الخطة؛ ويسير عليه القطيع مع راعيه / The place and direction on a commuter's route; a flock follows it with its shepherd */
+  onRoute(plan: Commuter, where: Exclude<Whereabouts, { at: 'home' | 'work' }>): { at: Vector3; dir: Vector3 } {
     const { gate } = this.day;
     if (where.at === 'wicket') {
       const entry = plan.back[Math.max(0, Math.round(plan.backToGate - plan.approach))];
@@ -655,6 +725,13 @@ export class People {
     return this.roadside(end, to, Math.min(1, (past - corners.length + 1) / last));
   }
 }
+
+/** ميل البائع إلى إحضار بضاعة بعد كل مساومة، وبُعد مخزونه خلفه، وتفرق الزوار أمام الكشك بالمربعات / How often a vendor fetches goods after haggling, how far behind the stock lies, and how visitors spread before a stall, in tiles */
+const FETCHING = 0.45;
+const STOCK_BEHIND = 0.3;
+const CROWDING = 0.16;
+/** لون التمر في السلة المحمولة / The dates' colour in a carried basket */
+const CARRIED_GOODS: [number, number, number] = [0.62, 0.34, 0.14];
 
 /** المسافة من باب إلى زاوية طريقه بالمربعات / From a door to its road corner, in tiles */
 const DOOR = 0.5;

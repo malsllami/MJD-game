@@ -12,9 +12,24 @@ All assets used in the game are free under CC0 (public domain) and may be used c
 | `models/animals` | Quaternius — LowPoly Animated Farm Animal Pack, opengameart.org/content/lowpoly-animated-farm-animal-pack | CC0 |
 | `textures/ground` | Poly Haven — dense_sand, leafy_grass, dirt, farm_furrows, cobblestone_floor_01 (polyhaven.com) | CC0 |
 | `models/nature`, `models/suburban`, `models/commercial`, `models/industrial`, `models/cars` | Kenney — Nature, City Kits, Car Kit (kenney.nl) | CC0 |
+| `sounds/market.mp3` | Souk ambience in Talmest — freesound.org/s/779851 | CC0 |
+| `sounds/birds.mp3` | morning_birds_ambience — freesound.org/s/50619 | CC0 |
+| `sounds/cart.mp3` | horse with old cart — freesound.org/s/538438 | CC0 |
+| `sounds/flock.mp3` | R01-68-Herd of Sheep with Bells — freesound.org/s/479659 | CC0 |
+| `sounds/rooster.mp3` | Rooster crow — freesound.org/s/200339 | CC0 |
+| `sounds/cow.mp3` | Cow Moo 2 — freesound.org/s/546479 | CC0 |
+| `sounds/sheep.mp3` | Ewe Shetland Sheep Baa — freesound.org/s/692900 | CC0 |
+| `sounds/lamb.mp3` | Lamb and Mother — freesound.org/s/182509 | CC0 |
+| `sounds/horse.mp3` | Horse — freesound.org/s/521246 | CC0 |
+| `sounds/hammer.mp3` | Hammering_Wood — freesound.org/s/204946 | CC0 |
+| `sounds/saw.mp3` | Saw wood 3 — freesound.org/s/566040 | CC0 |
+| `sounds/gate.mp3` | Gate door drawbridge wooden creaky opens closes hinge — freesound.org/s/456763 | CC0 |
 
 مباني الواحة والطراز النجدي والنخيل والأسوار والماء مرسومة بكود اللعبة نفسه (`src/assets/oasis-*.ts`) وليست من مصدر خارجي.
 The oasis and Najdi buildings, palms, walls and water are drawn by the game's own code (`src/assets/oasis-*.ts`), not from an outside source.
 
 تُستورد الأصول بالأداة `tools/import-assets.mjs` التي تصغّر الخامات وتنسخ المستخدم منها فقط.
 Assets are imported with `tools/import-assets.mjs`, which downsizes textures and copies only what is used.
+
+الأصوات مقصوصة وموازنة العلوّ ومحوّلة إلى MP3 أحادي بمعدل 64 ك.ب/ث.
+The sounds were trimmed, levelled and converted to 64 kbps mono MP3.

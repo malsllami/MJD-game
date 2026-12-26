@@ -95,6 +95,13 @@ export class Carts {
     }
   }
 
+  /** العربات السائرة الآن، لأصواتها / The carts moving now, for their sounds */
+  get moving(): Vector3[] {
+    const { hour } = this.day;
+    const town = hour >= DRIVE[0] && hour < DRIVE[1] ? this.carts.map((c) => c.root.position) : [];
+    return [...town, ...this.wagons.filter((w) => w.root.isEnabled()).map((w) => w.root.position)];
+  }
+
   private build(): TransformNode {
     const { tileSize } = this.world.settings;
     const metre = tileSize / TILE_METRES;

@@ -55,11 +55,11 @@ describe('البوابة', () => {
   it('تنتظر آخر عائد مفتوحة، ثم تغلق، ولا تتجاوز الموعد النهائي', () => {
     expect(gateAt(18.7, hours, 18.8)).toEqual({ state: 'closing', open: 1 });
     expect(gateAt(18.8, hours, 18.8).open).toBe(1);
-    expect(gateAt(19.05, hours, 18.8).state).toBe('closed');
+    expect(gateAt(18.9 + SWING, hours, 18.8).state).toBe('closed');
     expect(gateAt(19, hours, 21).open).toBe(1);
     expect(gateAt(19 + SWING, hours, 21).state).toBe('closed');
     // بلا أحد في الخارج تبدأ الإغلاق فورًا / With nobody outside it starts at once
-    expect(gateAt(18.75, hours, 0).state).toBe('closed');
+    expect(gateAt(18.5 + SWING, hours, 0).state).toBe('closed');
   });
 
   it('السوق يفتح ويغلق كشكًا بعد كشك', () => {

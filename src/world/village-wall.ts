@@ -129,9 +129,7 @@ export class VillageWall {
   }
 
   private turnLeaves(): void {
-    // حركة ناعمة عند الطرفين / Eased at both ends
-    const eased = this.open * this.open * (3 - 2 * this.open);
-    for (const { hinge, swing } of this.leaves) hinge.rotation.y = swing * eased;
+    for (const { hinge, swing } of this.leaves) hinge.rotation.y = swing * eased(this.open);
     for (const w of this.wickets) w.rotation.y = this.wicket * 1.3;
   }
 
@@ -326,6 +324,17 @@ function gateTower(manner: Manner, side: number, tall: number): Shape[] {
 
 /** زاوية انفتاح المصراع / How far a leaf swings */
 const LEAF_SWING = Math.PI * 0.53;
+/** حركة ناعمة عند الطرفين / Eased at both ends */
+const eased = (open: number): number => open * open * (3 - 2 * open);
+/** موضع من يدفع المصراع من الداخل على طوله، وبُعده عنه، بالمتر / Where along a leaf its pusher stands on the inner side, and how far from it, in metres */
+const PUSH_AT = 2.3;
+const PUSH_GAP = 0.6;
+
+/** موضع دافع المصراع عند انفتاحه open، بالمتر من مركز البوابة: على طول السور ونحو الخارج / Where the pusher of a leaf stands when it is open by open, in metres from the gate's centre: along the wall and outward */
+export function pusherAt(open: number): { along: number; out: number } {
+  const a = LEAF_SWING * eased(open);
+  return { along: GATE_HALF - Math.cos(a) * PUSH_AT - Math.sin(a) * PUSH_GAP, out: Math.sin(a) * PUSH_AT - Math.cos(a) * PUSH_GAP };
+}
 /** ارتفاع عارضة البوابة الرئيسية / The main gate's lintel height */
 const lintelOf = (style: WallStyle): number => Math.min(STYLES[style].height + GATE_RISE - 1.6, 4.7);
 

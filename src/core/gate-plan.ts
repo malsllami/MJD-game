@@ -64,15 +64,18 @@ export interface StallSite extends Spot {
   kind: number;
 }
 
-/** مواضع الأكشاك على جانبي المدخل: [على طول السور، نحو الخارج]؛ صف بين السور والطرق التي تتفرع خارجه، ثم متفرقة؛ وما وراءها يسارًا فسحة تجمع / Stall places on both sides of the entrance: [along the wall, outward]; a row between the wall and the roads branching outside it, then scattered ones; past them on the left is a gathering space */
-const PLACES: [number, number][] = [[1.06, 0.51], [-1.06, 0.51], [0.84, 1.56], [-1.8, 0.51], [1.8, 0.51], [-0.86, 1.56], [1.66, 1.58], [-0.88, 2.5]];
+/** عمق صفي الأكشاك وممرهما بالمربعات / The depth of the stall rows and their lane in tiles */
+export const MARKET_DEPTH = 5;
+/** مواضع الأكشاك: صفان متقابلان على جانبي الطريق [على طول السور، نحو الخارج]، كل كشك بين طريقين متفرعين / Stall places: two facing rows along both sides of the road [along the wall, outward], each stall between two branching roads */
+const ROW = 0.94;
+const PLACES: [number, number][] = [0.51, 1.5, 2.5, 3.5].flatMap((out): [number, number][] => [[ROW, out], [-ROW, out]]);
 /** نقطة انتظار القوافل، ونصف عرض الكشك بالمربعات، وما يُترك بين وسطه ومحور الطريق / The caravans' waiting place, a stall's half width in tiles, and what is left between its middle and a road's axis */
-export const WAITING: [number, number] = [0.88, 2.6];
+export const WAITING: [number, number] = [0.95, 4.55];
 const HALF = 0.28;
 const CLEARANCE = 0.44;
 /** مقدار انحراف الكشك عن موضعه واتجاهه / How far a stall strays from its place and heading */
-const STRAY = 0.05;
-const TWIST = 0.35;
+const STRAY = 0.025;
+const TWIST = 0.09;
 /** أنواع الأكشاك الأربعة / The four stall kinds */
 const KINDS = 4;
 
@@ -83,7 +86,7 @@ export function stallSites(seed: number, gate: Opening, centre: Spot): StallSite
     const at = gatePoint(gate, centre, along + stray(1) * STRAY, out + stray(2) * STRAY);
     // واجهة الكشك نحو ممر البوابة / The stall faces the gate lane
     const lane = gatePoint(gate, centre, 0, out);
-    return { ...at, yaw: Math.atan2(lane.x - at.x, lane.z - at.z) + stray(3) * TWIST, kind: i % KINDS };
+    return { ...at, yaw: Math.atan2(lane.x - at.x, lane.z - at.z) + stray(3) * TWIST, kind: (i + (i >> 2)) % KINDS };
   });
 }
 
@@ -95,9 +98,9 @@ export interface Obstacles {
 
 /** ساحة الاستقبال أمام البوابة وممرها الحجري: نصف العرض والعمق بالمربعات / The reception square before the gate and its stone lane: half width and depth in tiles */
 const SQUARE: [number, number] = [0.68, 1.4];
-const LANE: [number, number] = [0.3, 3.4];
+const LANE: [number, number] = [0.42, MARKET_DEPTH];
 /** نصف عرض الفسحة الخالية من النخيل أمام البوابة وعمقها، وعمق ممر النظر إليها / Half width and depth of the palm-free ground before the gate, and the depth of the view to it */
-const OPEN: [number, number] = [3, 4];
+const OPEN: [number, number] = [3, MARKET_DEPTH];
 const VIEW_DEPTH = 9;
 
 /** مستطيل بين نقطتين / A rectangle between two points */
@@ -127,7 +130,10 @@ export function isClear(at: Spot, obstacles: Obstacles): boolean {
 }
 
 /** زوار السوق الخارجي الظاهرون / The outer market's visible visitors */
-const VISITORS = 3;
+const VISITORS = 6;
+/** وقوف البائع وراء طاولته والزائر أمامها، بالمربعات من وسط الكشك / Where a vendor stands behind the table and a visitor before it, in tiles from the stall's middle */
+export const VENDOR_AT = 0.07;
+export const BUYER_AT = 0.29;
 
 /**
  * رحلات باعة الأكشاك الظاهرة ثم زوارها، ممن لا عمل لهم من السكان؛ من ساحة مجمع الحكم على الطريق إلى البوابة. بلا طريق لا رحلة
@@ -142,7 +148,7 @@ export function marketTrips(state: GameState, links: ReadonlyMap<string, string[
     const visitor = i >= stalls.length;
     const stall = stalls[i % stalls.length];
     // البائع خلف طاولته، والزائر أمامها / The vendor stands behind the table, the visitor before it
-    const off = visitor ? 0.3 : -0.06;
+    const off = visitor ? BUYER_AT : VENDOR_AT;
     const work = { x: stall.x + Math.sin(stall.yaw) * off, z: stall.z + Math.cos(stall.yaw) * off };
     const approach = Math.hypot(work.x - gate.x, work.z - gate.z);
     return {

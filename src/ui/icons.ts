@@ -24,6 +24,8 @@ export const ICON_SPRITE = `
   <symbol id="i-ally" viewBox="0 0 16 16"><circle cx="5" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="11" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
   <symbol id="i-build" viewBox="0 0 16 16"><path fill="currentColor" d="M2 14V7l6-5 6 5v7h-4v-4H6v4z"/></symbol>
   <symbol id="i-road" viewBox="0 0 16 16"><path fill="currentColor" d="M5 1h2v14H2zm4 0h2l3 14H9z"/></symbol>
+  <symbol id="i-sound" viewBox="0 0 16 16"><path fill="currentColor" d="M1 6h3l4-4v12l-4-4H1z"/><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" d="M10.5 5.5a3.5 3.5 0 0 1 0 5M12.7 3.3a6.6 6.6 0 0 1 0 9.4"/></symbol>
+  <symbol id="i-mute" viewBox="0 0 16 16"><path fill="currentColor" d="M1 6h3l4-4v12l-4-4H1z"/><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="M11 6l4 4M15 6l-4 4"/></symbol>
   <symbol id="i-map" viewBox="0 0 16 16"><path fill="currentColor" d="M1 3l4-2 6 2 4-2v12l-4 2-6-2-4 2z"/></symbol>
   <symbol id="i-info" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="none" stroke="currentColor" stroke-width="1.6"/><path fill="currentColor" d="M7 7h2v5H7zM7 4h2v2H7z"/></symbol>
   <symbol id="i-up" viewBox="0 0 16 16"><path fill="currentColor" d="M8 1l6 7H10v7H6V8H2z"/></symbol>
