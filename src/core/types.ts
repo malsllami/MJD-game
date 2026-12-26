@@ -87,6 +87,8 @@ export interface WorldSettings {
   pondWaterPerTile: number;
   /** أبعد مسافة بالمربعات بين المخزن المتخصص ومنتجي موارده أو مساكنهم / The farthest a specialised store goes from its producers or their homes, in tiles */
   storeReach: number;
+  /** بعد ما يحميه برج المراقبة حوله بالمربعات / How far a watch tower protects around it, in tiles */
+  watchTowerReach: number;
   /** مستوى الحكم الذي تُفتح عنده بوابة رئيسية لكل جهة بعد الأولى / The government level that opens a main gate on each side after the first */
   moreGatesLevel: number;
   /** أقل فرق بالمربعات بين المركز ووسط المدينة يستحق اقتراح نقله / The least distance in tiles between the centre and the city's middle worth suggesting a move */
@@ -123,7 +125,7 @@ export interface WorldSettings {
 }
 
 /** المنطقة المقترحة للمبنى / A building's suggested zone */
-export type PlacementZone = 'residential' | 'administrative' | 'industrial' | 'agricultural' | 'storage';
+export type PlacementZone = 'residential' | 'administrative' | 'industrial' | 'agricultural' | 'storage' | 'outer';
 
 export type WorldMode = 'flat' | 'continent';
 

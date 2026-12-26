@@ -8,6 +8,7 @@ import { marketGateEdges, SIDE_NAMES, sideOf } from './main-gates';
 import { enclosedTiles } from './outskirts';
 import type { GameDefinitions, GameState } from './types';
 import { formatNumber } from '../utils/format';
+import { unprotected } from './outer-guard';
 import { isRampart } from './wall-spacing';
 
 /** نقطة ضعف: موضعها على شبكة المربعات، وما ينقصها / A weak point: its place on the tile grid, and what it lacks */
@@ -56,11 +57,16 @@ export function weakPoints(state: GameState, defs: GameDefinitions, posting: Pos
     const lacks = [guards && people(guards, 'حارس', 'حارسان', 'حراس'), archers && people(archers, 'رامٍ', 'راميان', 'رماة')].filter(Boolean);
     return lacks.length ? [{ at: { x: gate.x, z: gate.z }, place: `البوابة ${SIDE_NAMES[sideOf(gate, centre)]}`, lack: `ينقصها ${lacks.join(' و')}` }] : [];
   });
+  const { towers: corners, outposts } = postsIn(state, defs, now);
+  const spare = Math.max(0, posting.archers - gates.length * perGate);
   const quarters = new Map<string, Spot[]>();
-  for (const at of postsIn(state, defs, now).towers.slice(Math.max(0, posting.archers - gates.length * perGate))) {
+  for (const at of corners.slice(spare)) {
     const q = quarterOf(at, centre);
     quarters.set(q, [...(quarters.get(q) ?? []), at]);
   }
   const towers = [...quarters].map(([q, spots]) => ({ at: spots[0], place: spots.length === 1 ? `برج ${q}` : `أبراج ${q}`, lack: `ينقصها ${people(spots.length, 'رامٍ', 'راميان', 'رماة')}` }));
-  return [...gapsIn(state, defs), ...atGates, ...towers.map((t) => (t.place.startsWith('برج ') ? { ...t, lack: 'بلا رامٍ' } : t))];
+  const bare = outposts.slice(Math.max(0, spare - corners.length)).map((t) => ({ at: t, place: `برج المراقبة في ${quarterOf(t, centre)}`, lack: 'بلا رامٍ' }));
+  const open = unprotected(state, defs, now);
+  const outside = open.length ? [{ at: open[0], place: 'خارج السور', lack: open.length === 1 ? 'مبنى بلا برج مراقبة' : `${people(open.length, '', 'مبنيان', open.length > 10 ? 'مبنى' : 'مبانٍ')} بلا برج مراقبة` }] : [];
+  return [...gapsIn(state, defs), ...atGates, ...towers.map((t) => (t.place.startsWith('برج ') ? { ...t, lack: 'بلا رامٍ' } : t)), ...bare, ...outside];
 }

@@ -17,6 +17,7 @@ import { armyFood, armySize, checkRecruit } from '../core/army';
 import { checkVolunteer } from '../core/civil-guard';
 import { weakPoints } from '../core/defence-report';
 import { postingOf, postsIn, type Posting } from '../core/garrison';
+import { inReach, isWatchTower, outerBuildings } from '../core/outer-guard';
 import { checkTraining, isPublicHome, trainingSeconds } from '../core/training';
 import { formatDuration, formatNumber, parseNumber } from '../utils/format';
 import { esc } from '../utils/html';
@@ -62,7 +63,7 @@ export interface PanelActions {
   demolish(uid: string): void;
 }
 
-type Kind = 'government' | 'army' | 'command' | 'housing' | 'work' | 'development' | 'market' | 'storage';
+type Kind = 'government' | 'army' | 'command' | 'watch' | 'housing' | 'work' | 'development' | 'market' | 'storage';
 interface Tab {
   id: string;
   name: string;
@@ -135,6 +136,7 @@ export class BuildingPanel {
     const { world } = this.context().defs;
     if (def.id === world.marketBuilding) return 'market';
     if (def.id === world.commandBuilding) return 'command';
+    if (isWatchTower(def)) return 'watch';
     if (def.id === world.developmentBuilding) return 'development';
     if (Object.keys(def.storage).length) return 'storage';
     if (def.housing > 0) return 'housing';
@@ -209,6 +211,8 @@ export class BuildingPanel {
           { id: 'upgrade', name: 'الترقية', body: () => this.upgradeTab(), lead: () => this.upgradeLead() },
           { id: 'army', name: 'الجيش', body: () => this.armyTab() },
         ];
+      case 'watch':
+        return [{ id: 'watch', name: 'الحراسة', body: () => this.watchTab(placed!) }, building];
       case 'command':
         return [{ id: 'command', name: 'القيادة', body: () => this.commandTab(placed!) }, { id: 'army', name: 'الجنود', body: () => this.armyTab() }, building];
       case 'army':
@@ -400,7 +404,7 @@ export class BuildingPanel {
   private postingNow(): Posting {
     const { defs, state, now } = this.context();
     const posts = postsIn(state, defs, now);
-    return postingOf(state, defs, posts.gates, posts.corners, civilGuardNow(state, defs, now).onDuty);
+    return postingOf(state, defs, posts.gates, posts.corners, civilGuardNow(state, defs, now).onDuty, posts.outposts.length);
   }
 
   /** القيادة: أين يقف كل جندي، ثم نقاط ضعف السور وكل واحدة تُعرض على الخريطة / Command: where every soldier stands, then the wall's weak points, each shown on the map */
@@ -422,6 +426,25 @@ export class BuildingPanel {
         <div><dt>عدد الجنود</dt><dd>${formatNumber(armySize(state))}</dd></div>
         <div><dt>نقاط الضعف</dt><dd>${formatNumber(weak.length)}</dd></div>
       </dl>${table(['الموقع', 'الموجود', 'المطلوب'], rows)}${list}`;
+  }
+
+  /** برج المراقبة: هل عليه رامٍ، وما يحميه من المباني خارج السور / The watch tower: whether an archer mans it, and the buildings it protects outside the wall */
+  private watchTab(placed: PlacedBuilding): string {
+    const { defs, state, now } = this.context();
+    const posts = postsIn(state, defs, now);
+    const order = posts.outposts.findIndex((t) => t.uid === placed.uid);
+    // رماة البوابات والزوايا قبل أبراج المراقبة / Gate and corner archers come before the watch towers
+    const p = this.postingNow();
+    const manned = order >= 0 && p.archers > p.archersNeeded - posts.outposts.length + order;
+    const names = new Map(defs.buildings.map((b) => [b.id, b.name]));
+    const count = new Map<string, number>();
+    for (const b of outerBuildings(state, defs).filter((o) => inReach(defs, placed, o))) count.set(b.buildingId, (count.get(b.buildingId) ?? 0) + 1);
+    const list = count.size ? table(['يحميه', 'العدد'], [...count].map(([id, n]) => [esc(names.get(id) ?? id), formatNumber(n)])) : '<p class="panel-note warn">لا مبنى خارج السور ضمن مداه. انقله قرب المزارع أو المراعي.</p>';
+    const note = manned ? '' : `<p class="panel-note warn">${order < 0 ? esc(this.statusOnly(placed)) : `ينقصه رامٍ. الرماة ${formatNumber(p.archers)} من ${formatNumber(p.archersNeeded)}، والبوابات وأبراج السور أولًا`}.</p>`;
+    return `<dl class="stats">
+        <div><dt>الرامي</dt><dd>${manned ? 'في موضعه' : 'غائب'}</dd></div>
+        <div><dt>المدى</dt><dd>${formatNumber(defs.world.watchTowerReach)} مربعات</dd></div>
+      </dl>${note}${list}`;
   }
 
   private workTab(def: BuildingDef, placed: PlacedBuilding): string {

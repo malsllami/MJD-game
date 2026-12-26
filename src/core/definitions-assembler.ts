@@ -119,6 +119,7 @@ const BACKWARD_COMPATIBLE: Partial<WorldSettings> = {
   pondWaterPerTile: 2,
   // المخازن المتخصصة / Specialised stores
   storeReach: 3,
+  watchTowerReach: 4,
   // البوابات الرئيسية: تعمل بهذه القيمة حتى تصل من الشيت / Main gates run on this value until the sheet provides it
   moreGatesLevel: 5,
   // اقتراح نقل المركز / Suggesting the centre's move
@@ -185,7 +186,7 @@ function buildingLevels(raw: RawTables['buildingLevels']): BuildingLevel[] {
   }));
 }
 
-const ZONES: PlacementZone[] = ['residential', 'administrative', 'industrial', 'agricultural', 'storage'];
+const ZONES: PlacementZone[] = ['residential', 'administrative', 'industrial', 'agricultural', 'storage', 'outer'];
 
 /** منطقة معروفة أو null (القيمة الفارغة أو غير المعروفة بلا اقتراح) / A known zone or null (empty or unknown means no suggestion) */
 function zoneOf(raw: string | undefined): PlacementZone | null {

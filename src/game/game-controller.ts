@@ -18,6 +18,7 @@ import { gateSpots, marketGateEdges, SIDE_NAMES, wholeGates } from '../core/main
 import { checkClearing, clearingParcel, expansionQuota, isForestMode, runningClearings, waterTiles } from '../core/frontier';
 import { canalNetwork, isCanal } from '../core/irrigation';
 import { governmentLevel, governmentLevelOf, levelOf, levelRow } from '../core/levels';
+import { isWatchTower, reachTiles } from '../core/outer-guard';
 import { buildSites, checkSite } from '../core/placement-guide';
 import { linkToCity, reservoirs } from '../core/reservoirs';
 import { isRampart, isWallSpaced, wallReach } from '../core/wall-spacing';
@@ -154,6 +155,8 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
   // إطار ذهبي حول قطع الغابة الجاري / A gold outline around the forest being cleared
   const clearingOutline = new TileSetOutline(game.scene, world, new Color3(1, 0.82, 0.4), 0.5);
   // القطعة التي سيقطعها الأمر، تظهر عند الضغط على الغابة خارج الحدود / The parcel the command would clear, shown when tapping the forest past the border
+  // مدى أبراج المراقبة عند وضع برج / The watch towers' reach while placing one
+  const watchReach = new TileSetOutline(game.scene, world, new Color3(0.45, 0.8, 1), 0.4, 0.28);
   const parcelPreview = new TileSetOutline(game.scene, world, new Color3(1, 0.95, 0.7), 0.55);
   const forest = isForestMode(defs);
   const firstRadius = defs.stages[0]?.territoryRadius ?? 0;
@@ -483,6 +486,14 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     openSites.show(sites.open);
     barredSites.show(sites.barred);
     allowed.show(sites.open);
+    showWatchReach(def);
+  }
+
+  /** مدى الأبراج القائمة ومعها البرج الذي يُعاين؛ ويختفي مع غيرها من المباني / The standing towers' reach plus the previewed one; hidden for any other building */
+  function showWatchReach(def?: BuildingDef, tile?: Tile, movingUid?: string): void {
+    if (!isWatchTower(def)) return watchReach.clear();
+    const standing = session.state.buildings.filter((b) => isWatchTower(byId.get(b.buildingId)) && b.uid !== movingUid);
+    watchReach.show([...new Set([...standing, ...(tile ? [tile] : [])].flatMap((t) => reachTiles(defs, t)))]);
   }
 
   /** اختيار بطاقة: طريق للرسم، أو مبنى يُعاين على المربع المحدد أو ينتظر مربعًا / Card pick: a road to draw, or a building */
@@ -533,6 +544,7 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     const check = placing.ok ? checkSite(defs, world, session.state, b, tile, now, formatNumber) : placing;
     roadPreview.showEdges(autoRoad, new Color3(1, 0.85, 0.35));
     ghost.show(partsFor(styleOf(b), `preview-${b.id}`, era()), tile, check.ok ? 'ok' : 'bad');
+    showWatchReach(b, tile);
     const roadText = autoRoad.length ? ` · طريق تلقائي ${formatNumber(planned!.placed)} قطعة (${costText(roadCost)})` : '';
     const detail = check.ok ? `${formatDuration(b.buildSeconds)} · ${costText(b.cost)}${roadText}` : (planned?.stoppedBy ?? check.reason);
     toast.hide();
@@ -1017,6 +1029,7 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     const moving = checkMove(defs, world, session.state, uid, tile, Date.now());
     const check = moving.ok ? checkSite(defs, world, session.state, def, tile, Date.now(), formatNumber, uid) : moving;
     ghost.show(partsFor(styleOf(def), uid, levelEra(levelOf(placed, Date.now()))), tile, check.ok ? 'ok' : 'bad');
+    showWatchReach(def, tile, uid);
     const detail = check.ok ? `تكلفة النقل ${costText(costShare(def.cost, movePercent(defs, session.state, Date.now()))) || 'مجانًا'}` : check.reason;
     toast.hide();
     confirm.show(labelAbove(tile.x, tile.z, 0.6), `نقل ${def.name}`, detail, check.ok, () => {

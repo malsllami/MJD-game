@@ -16,6 +16,10 @@ export const SHAPES = 'shapes:';
 /** بادئة طبقة زجاج النوافذ التي تضيء ليلًا / The path prefix of window-pane layers, which glow at night */
 export const PANES = 'shapes:panes:';
 
+/** ارتفاع برج المراقبة بالمتر، وسطحه الذي يقف عليه الرامي تحت سترته / The watch tower's height in metres, and the roof the archer stands on below its parapet */
+const WATCH_TOWER_HEIGHT = 7.4;
+export const WATCH_TOWER_TOP = WATCH_TOWER_HEIGHT - 0.6;
+
 /** لاحقتا طبقتي السوق: بضائع النهار ومصاريع الليل / The market's two layer suffixes: the day's goods and the night's shutters */
 export const GOODS = ':goods';
 export const SHUTTERS = ':shutters';
@@ -263,6 +267,13 @@ function looks(manner: Manner, grown = manner === 'najdi'): LookSet {
       walls: [...[-2.6, 2.6].flatMap((x, i): Shape[] => [...plain(manner, { x, z: -0.9, w: 2.5, h: 3, d: 5.2 }), ...door(manner, x, 1.75, 0, 1, 2), ...windowFrame(manner, x - (i ? 1.28 : -1.28), 1.4, -1, i ? -Math.PI / 2 : Math.PI / 2)])],
       panes: [-1, 1].map((s) => windowPane(s * 1.32, 1.4, -1, -s * Math.PI / 2)),
       detail: [...banner(0, 2.9, 4.4), ...weaponRack(0, -2.4), ...target(0, 0.4), jar(3.4, 2.6, 0.9), crate(-3.2, 2.6, 0.7)],
+    })],
+    // برج المراقبة: برج مربع على قاعدة حجرية بسلم وراية وموقد إشارة / The watch tower: a square tower on a stone footing, with a ladder, a banner and a signal brazier
+    'watch-tower': [building(n('watch-tower'), {
+      base: [{ kind: 'block', x: 0, y: 0, z: -0.6, w: 4.6, h: 0.5, d: 4.6, round: 0.3, color: ROCK }],
+      walls: [...squareTower(manner, 0, -0.6, 3.4, WATCH_TOWER_HEIGHT), ...door(manner, 0, 1.12, 0, 1, 1.9)],
+      panes: [windowPane(0, 4.6, 0.72, 0, 0.5)],
+      detail: [...banner(-2.9, 1.9, 5), ...weaponRack(2.6, 2.4), jar(-2.4, 2.8, 0.8), crate(3.1, 0.6, 0.7), boulder(3.3, -2.8, 0.6), boulder(-3.2, -2.6, 0.5)],
     })],
     // المدرسة: فصلان متقابلان حول فناء بظلة، ومجلس حصير وألواح خشبية / The school: two facing classrooms around a shaded yard, with mats and wooden boards
     school: [building(n('school'), {

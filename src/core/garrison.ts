@@ -9,7 +9,8 @@ import { edgeCorners, tileKey } from './economy';
 import { cityGate, gatePoint, otherGates, type Opening, type Spot } from './gate-plan';
 import { governmentLevel } from './levels';
 import { marketGateEdges } from './main-gates';
-import type { GameDefinitions, GameState } from './types';
+import { watchTowers } from './outer-guard';
+import type { GameDefinitions, GameState, PlacedBuilding } from './types';
 
 /** معرفات الأنواع في الشيت؛ والحارس أدنى رتبة / The types' ids in the sheet; the guard is the lowest rank */
 export const INFANTRY = 'infantry';
@@ -35,10 +36,10 @@ export interface Posting {
 }
 
 /** يوزع الجيش على البوابات والأبراج والدوريات، والمتطوعون في نوبتهم يسدون نقص البوابات / Posts the army to gates, towers and patrols, volunteers on shift filling the gates' gaps */
-export function postingOf(state: Pick<GameState, 'army'>, defs: GameDefinitions, gates: number, corners: number, volunteersOnDuty = 0): Posting {
+export function postingOf(state: Pick<GameState, 'army'>, defs: GameDefinitions, gates: number, corners: number, volunteersOnDuty = 0, outposts = 0): Posting {
   const army = state.army ?? {};
   const guardsNeeded = gates * PER_GATE;
-  const archersNeeded = gates * PER_GATE + corners;
+  const archersNeeded = gates * PER_GATE + corners + outposts;
   const guards = Math.min(army[defs.soldierTypes[0]?.id ?? ''] ?? 0, guardsNeeded);
   const archers = Math.min(army[ARCHER] ?? 0, archersNeeded);
   const patrols = Math.min(MAX_PATROLS, Math.floor((army[INFANTRY] ?? 0) / 2));
@@ -72,13 +73,13 @@ export function towerCorners(edges: readonly string[]): Spot[] {
 }
 
 /** مواضع الحراسة في المدينة الآن: البوابات الرئيسية وأبراج الزوايا؛ والسور الأول بلا أبراج / The city's guard posts now: main gates and corner towers; the first wall has none */
-export function postsIn(state: GameState, defs: GameDefinitions, now: number): { gates: number; corners: number; towers: Spot[] } {
+export function postsIn(state: GameState, defs: GameDefinitions, now: number): { gates: number; corners: number; towers: Spot[]; outposts: PlacedBuilding[] } {
   const walls = new Set(defs.buildings.filter((b) => b.model === 'wall').map((b) => b.id));
   const edges = state.walls.filter((w) => walls.has(w.buildingId) && w.completesAt <= now).map((w) => w.edge).sort();
   const gates = marketGateEdges(state, defs);
   const towered = (governmentLevel(defs, state).wallStyle ?? 'stakes') !== 'stakes';
   const towers = towered ? towerCorners(edges) : [];
-  return { gates: (cityGate(gates, state.settlement) ? 1 : 0) + otherGates(gates, state.settlement).length, corners: towers.length, towers };
+  return { gates: (cityGate(gates, state.settlement) ? 1 : 0) + otherGates(gates, state.settlement).length, corners: towers.length, towers, outposts: watchTowers(state, defs, now) };
 }
 
 // ===== الدوريات / Patrols =====
@@ -178,22 +179,27 @@ function reachOf(gate: Opening, centre: Spot, side: number, blocked: ReadonlySet
 }
 
 /**
- * الدوريات من المشاة الفعليين: كل اثنين دورية، واحدة في الشوارع ثم واحدة أمام بوابة وهكذا؛ من الثكنة وإليها. بلا طريق لا دورية
- * Patrols from the real infantry: every two make one, one in the streets then one before a gate and so on, from the barracks and back. No road, no patrol
+ * الدوريات من المشاة الفعليين: كل اثنين دورية، واحدة في الشوارع، ثم حول برج مراقبة إن وُجد، ثم أمام بوابة، وهكذا؛ من الثكنة وإليها. بلا طريق لا دورية
+ * Patrols from the real infantry: every two make one — in the streets, then around a watch tower if any, then before a gate, and so on — from the barracks and back. No road, no patrol
  */
 export function patrolsOf(state: GameState, defs: GameDefinitions, ground: Ground, hours: DayHours, pace: number, now: number): Patrol[] {
   const { patrols } = postingOf(state, defs, ground.gates.length, 0);
   if (!patrols) return [];
   const base = state.buildings.find((b) => b.buildingId === defs.world.barracksBuilding && b.completesAt <= now) ?? gatheringPlace(state);
   const doors = cornersOf(base);
+  const outposts = watchTowers(state, defs, now);
+  const beats = ['streets', ...(outposts.length ? ['outpost'] : []), ...(ground.gates.length ? ['gate'] : [])];
   const out: Patrol[] = [];
   for (let i = 0; i < patrols; i++) {
-    const gate = i % 2 && ground.gates.length ? ground.gates[(i >> 1) % ground.gates.length] : null;
-    const way = gate ? beforeGate(state, gate, doors, ground) : throughStreets(base, doors, ground, i);
+    const [beat, round] = [beats[i % beats.length], Math.floor(i / beats.length)];
+    const gate = beat === 'gate' ? ground.gates[round % ground.gates.length] : null;
+    const watched = beat === 'outpost' ? aroundOutpost(state, outposts[round % outposts.length], doors, ground) : null;
+    const way = gate ? beforeGate(state, gate, doors, ground) : watched ?? throughStreets(base, doors, ground, i);
     if (!way || way.length < 2) continue;
     const marks = [0];
     for (let k = 1; k < way.length; k++) marks.push(marks[k - 1] + Math.hypot(way[k].x - way[k - 1].x, way[k].z - way[k - 1].z));
-    const crossings = gate ? way.flatMap((p, k) => (!p.road && k && way[k - 1].road ? [marks[k]] : p.road && k && !way[k - 1].road ? [marks[k - 1]] : [])) : [];
+    const wickets = ground.gates.map((g) => gatePoint(g, state.settlement, ground.wicket, 0));
+    const crossings = way.flatMap((p, k) => (!p.road && wickets.some((w) => w.x === p.x && w.z === p.z) ? [marks[k]] : []));
     out.push({ id: `patrol:${i}`, way, marks, starts: roundStarts(i, marks[marks.length - 1] / pace, hours), gate, crossings });
   }
   return out;
@@ -211,6 +217,38 @@ function beforeGate(state: GameState, gate: Opening, doors: string[], { links, b
   // نقطة واحدة في الفتحة تكفي للعبور، ثم المدى مرتين / One point in the opening is enough to cross, then the reach twice over
   const beat = [at(right, BEFORE_GATE), at(left, BEFORE_GATE), at(right, BEFORE_GATE), at(left, BEFORE_GATE)].filter((_, i) => right || left || !i);
   return distinct([...inward, at(wicket, 0), at(wicket, BEFORE_GATE), ...beat, at(wicket, BEFORE_GATE), at(wicket, 0), ...[...inward].reverse()]);
+}
+
+/** من الثكنة عبر البوابة إلى برج المراقبة، فالدوران حول مربعه مرتين، ثم العودة؛ والضلع الذي عليه سور أو قناة يردها / From the barracks through the gate to the watch tower, twice around its tile, then home; an edge with a wall or canal turns it back */
+function aroundOutpost(state: GameState, tower: Spot, doors: string[], { links, gates, wicket }: Ground): Waypoint[] | null {
+  const road = roadRoute(links, doors, [tower]);
+  if (!road) return null;
+  const openings = new Map(gates.map((g) => [tileKey(g.x, g.z), g]));
+  // البوابة تُعبر من فتحة الحراسة، فتصلح ليلًا / The gate is crossed by the wicket, so it works at night
+  const there = road.map((k): Waypoint => {
+    const gate = openings.get(k);
+    return gate ? { ...gatePoint(gate, state.settlement, wicket, 0), road: false } : onRoad(k);
+  });
+  const ring = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([dx, dz]): Waypoint => ({ x: tower.x + dx, z: tower.z + dz, road: false }));
+  const sides = [`h:${tower.x},${tower.z}`, `v:${tower.x + 1},${tower.z}`, `h:${tower.x},${tower.z + 1}`, `v:${tower.x},${tower.z}`];
+  const taken = new Set(state.walls.map((w) => w.edge));
+  const first = ring.findIndex((p) => tileKey(p.x, p.z) === road[road.length - 1]);
+  const beat: Waypoint[] = [];
+  let [at, step] = [first, 1];
+  for (let i = 0; i < ring.length * 2; i++) {
+    const side = (s: number) => sides[s > 0 ? at : (at + 3) % 4];
+    if (taken.has(side(step))) step = -step;
+    if (taken.has(side(step))) break;
+    at = (at + step + 4) % 4;
+    beat.push(ring[at]);
+  }
+  // العودة إلى حيث الطريق ولو توقفت الجولة عند زاوية أخرى / Back to the road even when the round stopped at another corner
+  while (at !== first && beat.length) {
+    const back = beat.lastIndexOf(ring[first]);
+    beat.push(...beat.slice(back + 1, -1).reverse(), ring[first]);
+    at = first;
+  }
+  return distinct([...there, ...beat, ...[...there].reverse()]);
 }
 
 /** جولة ثابتة في الشوارع لا ترتد إلا عند طريق مسدود، ثم أقصر طريق إلى الثكنة / A fixed round of the streets turning back only at a dead end, then the shortest way to the barracks */

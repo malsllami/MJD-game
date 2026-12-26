@@ -8,7 +8,7 @@
 
 import type { BuildingDef, Deposit, GameDefinitions, GameState, PlacedBuilding, PlacedTorch, Stage, Tile, World } from './types';
 import { foundVillage } from './founding';
-import { barredToOutworks, isOutwork } from './outskirts';
+import { barredToOutworks, enclosedTiles, isOutwork } from './outskirts';
 import { isRampart, isWallSpaced, touchesBuilding, touchesWall, wallReach } from './wall-spacing';
 import { activeWorks, isForestMode, settleClearings } from './frontier';
 import { canalNetwork, irrigationFactor, isCanal } from './irrigation';
@@ -812,6 +812,7 @@ export function checkPlacement(defs: GameDefinitions, world: World, state: GameS
   if (occupant && occupant.uid !== opts.ignoreUid) return { ok: false, reason: 'يوجد مبنى في هذا المربع' };
   if (isWallSpaced(defs) && touchesWall(state, defs, tile.x, tile.z)) return { ok: false, reason: 'المربع ملاصق للسور؛ اترك بينهما مساحة للطريق أو أزل قطعة السور' };
   if (isOutwork(building) && barredToOutworks(state, defs).has(tileKey(tile.x, tile.z))) return { ok: false, reason: 'المزارع والمحاجر والمناجم خارج السور؛ ابنها على أرضها أمام البوابة، وداخل السور للبيوت والأسواق والمخازن' };
+  if (building.zone === 'outer' && enclosedTiles(state, defs).has(tileKey(tile.x, tile.z))) return { ok: false, reason: `${building.name} خارج السور، قرب المزارع والمراعي التي يحميها` };
   // منشأة المكمن تُبنى على مكمنها أيًّا كانت أرضه (في العالم المستوي تقع المعادن على السهل)
   // A deposit facility is built on its deposit whatever the land (ores lie on the plain in a flat world)
   if (!building.requiresDeposit && !building.allowedTerrain.includes(tile.terrainId)) {

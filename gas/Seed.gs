@@ -89,6 +89,7 @@ const FOREST_FRONTIER = {
   irrigationSpeedPercent: 125,
   pondWaterPerTile: 2,
   storeReach: 3,
+  watchTowerReach: 4,
   moreGatesLevel: 5,
   recentreDistance: 2,
   centralStoreLevel: 7,
@@ -98,7 +99,7 @@ const FOREST_FRONTIER = {
   trainingGold: 10,
   schoolBuilding: 'school',
   schoolTrainingPercent: 50,
-  buildingUnlocks: 'guards_house:3, soldiers_house:5, barracks:5, mosque:2, school:3',
+  buildingUnlocks: 'guards_house:3, soldiers_house:5, barracks:5, mosque:2, school:3, watch_tower:5',
   barracksBuilding: 'barracks',
   commandBuilding: 'military_command',
   guardsHouse: 'guards_house',
@@ -127,7 +128,7 @@ const MENU_CATEGORIES = {
   housing: ['houses', 'tent', 'apartments', 'farmers_house', 'carpenters_house', 'smiths_house', 'miners_house', 'traders_house', 'herders_house'],
   economy: ['market', 'bank', 'farm_storage', 'materials_storage', 'wood_storage', 'stone_storage', 'metal_storage', 'water_storage', 'central_storage'],
   government: ['development_center', 'engineering_office', 'village_center', 'governor_palace', 'finance_center', 'police', 'civil_defense', 'hospital',
-    'school', 'research_center', 'barracks', 'military_base', 'military_command', 'foreign_ministry', 'alliance_house', 'guards_house', 'soldiers_house', 'mosque'],
+    'school', 'research_center', 'barracks', 'military_base', 'military_command', 'foreign_ministry', 'alliance_house', 'guards_house', 'soldiers_house', 'mosque', 'watch_tower'],
 };
 /** فئة المبنى في القوائم، أو فئته الأصلية / A building's menu category, or its original one */
 function menuCategory_(id, fallback) {
@@ -241,12 +242,15 @@ const SEED_BUILDINGS = [
   ['soldiers_house', 'سكن الجنود', 'military', 'plain, coast, plateau, desert', 60, '', 'village', 0, 'house-soldier', true, ''],
   // إضافة المسجد / Mosque addition
   ['mosque', 'مسجد', 'services', 'plain, coast, plateau, desert', 90, '', 'village', 0, 'mosque', true, ''],
+  // إضافة برج المراقبة / Watch tower addition
+  ['watch_tower', 'برج مراقبة', 'military', 'plain, coast, plateau, desert', 60, '', 'village', 0, 'watch-tower', true, ''],
 ];
 
 /** الجيش: مبانيه وتكاليفها، والأسرّة، والأنواع [المعرف، الاسم، الرتبة، تكلفة التجنيد، المدة، الغذاء في الدقيقة] / The army: its buildings, costs, beds, and types [id, name, rank, recruiting cost, seconds, food per minute] */
 const SEED_ARMY_IDS = ['guards_house', 'soldiers_house'];
 const SEED_ARMY_COSTS = [['guards_house', 'wood', 120], ['guards_house', 'stone', 80], ['soldiers_house', 'wood', 200], ['soldiers_house', 'stone', 200]];
 const SEED_MOSQUE_COSTS = [['mosque', 'wood', 150], ['mosque', 'stone', 250]];
+const SEED_WATCH_TOWER_COSTS = [['watch_tower', 'wood', 100], ['watch_tower', 'stone', 160]];
 const SEED_SOLDIER_BEDS = { guards_house: 6, soldiers_house: 12, barracks: 8 };
 const SEED_SOLDIER_TYPES = [
   ['guard', 'حارس', 1, 'gold:15, wood:5', 30, 0.3], ['infantry', 'مشاة', 2, 'gold:40, iron:10', 60, 0.5],
@@ -307,7 +311,7 @@ const SEED_JOBS = {
   engineering_office: ['', 0, 0, ''], foreign_ministry: ['', 0, 0, ''], alliance_house: ['', 0, 0, ''],
   wood_storage: ['', 0, 0, 'lumber_camp'], stone_storage: ['', 0, 0, 'stone_prospector'], metal_storage: ['', 0, 0, 'blacksmith'], water_storage: ['', 0, 0, 'well'],
   central_storage: ['', 0, 0, ''],
-  guards_house: ['', 0, 0, ''], soldiers_house: ['', 0, 0, ''], mosque: ['', 0, 0, ''],
+  guards_house: ['', 0, 0, ''], soldiers_house: ['', 0, 0, ''], mosque: ['', 0, 0, ''], watch_tower: ['', 0, 0, ''],
 };
 
 /**
@@ -325,7 +329,7 @@ const SEED_ZONES = {
   farm: 'agricultural', livestock: 'agricultural',
   engineering_office: 'administrative', foreign_ministry: 'administrative', alliance_house: 'administrative',
   wood_storage: 'storage', stone_storage: 'storage', metal_storage: 'storage', water_storage: 'storage',
-  central_storage: 'administrative', mosque: 'administrative',
+  central_storage: 'administrative', mosque: 'administrative', watch_tower: 'outer',
 };
 
 /** مباني إضافة الاقتصاد الحي / Buildings of the living economy addition */
@@ -496,7 +500,7 @@ const SEED_ROWS = {
     ['military_base', 'stone', 1500], ['military_base', 'iron', 600], ['military_base', 'gold', 800],
     ['development_center', 'stone', 200], ['development_center', 'wood', 150], ['development_center', 'gold', 200],
     ['military_command', 'stone', 600], ['military_command', 'iron', 200], ['military_command', 'gold', 400],
-  ].concat(SEED_RESOURCE_COSTS, SEED_DEPOSIT_COSTS, SEED_PRIMITIVE_COSTS, SEED_ECONOMY_COSTS, SEED_MENU_COSTS, SEED_IRRIGATION_COSTS, SEED_SUBSTORE_COSTS, SEED_CENTRAL_COSTS, SEED_ARMY_COSTS, SEED_MOSQUE_COSTS)),
+  ].concat(SEED_RESOURCE_COSTS, SEED_DEPOSIT_COSTS, SEED_PRIMITIVE_COSTS, SEED_ECONOMY_COSTS, SEED_MENU_COSTS, SEED_IRRIGATION_COSTS, SEED_SUBSTORE_COSTS, SEED_CENTRAL_COSTS, SEED_ARMY_COSTS, SEED_MOSQUE_COSTS, SEED_WATCH_TOWER_COSTS)),
   buildingProduction: amounts_('الكمية في الدقيقة', [
     ['farm', 'food', 30], ['lumber_camp', 'wood', 24], ['mine', 'stone', 18], ['mine', 'iron', 8], ['oil_field', 'oil', 6],
     ['port', 'gold', 30], ['port', 'food', 10], ['water_desal', 'water', 25], ['power_plant', 'power', 25],

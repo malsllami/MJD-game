@@ -15,8 +15,20 @@ const NEXT = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
 /** هل يعمل المبنى على الأرض نفسها (مزرعة أو محجر أو منجم أو حطب)؟ / Does the building work the land itself (a farm, quarry, mine or timber camp)? */
 export const isOutwork = (def: BuildingDef): boolean => def.model === 'field' || !!def.requiresDeposit;
 
+/** آخر حساب لكل سور؛ يُعاد حين يتغير السور أو الأرض أو المركز / Each wall's last result, redone when the wall, land or centre changes */
+const enclosures = new WeakMap<GameState['walls'], { territory: GameState['territory']; centre: string; defs: GameDefinitions; inside: ReadonlySet<string> }>();
+
 /** مربعات داخل السور المغلق حول مبنى الحكم؛ فارغة إن كان في السور ثغرة / The tiles inside a closed wall around the government; empty when the wall has a gap */
-export function enclosedTiles(state: GameState, defs: GameDefinitions): Set<string> {
+export function enclosedTiles(state: GameState, defs: GameDefinitions): ReadonlySet<string> {
+  const centre = tileKey(state.settlement.x, state.settlement.z);
+  const known = enclosures.get(state.walls);
+  if (known && known.territory === state.territory && known.centre === centre && known.defs === defs) return known.inside;
+  const inside = findEnclosed(state, defs);
+  enclosures.set(state.walls, { territory: state.territory, centre, defs, inside });
+  return inside;
+}
+
+function findEnclosed(state: GameState, defs: GameDefinitions): Set<string> {
   const ramparts = new Set(state.walls.filter((w) => isRampart(defs.buildings.find((b) => b.id === w.buildingId))).map((w) => w.edge));
   if (!ramparts.size) return new Set();
   const land = state.territory.map(split);
@@ -41,7 +53,7 @@ export function enclosedTiles(state: GameState, defs: GameDefinitions): Set<stri
 }
 
 /** المربعات الممنوعة على المزارع والمناجم: داخل السور، متى كانت للقرية أرض عمل خارجه / Tiles barred to farms and mines: inside the wall, once the village has working land outside it */
-export const barredToOutworks = (state: GameState, defs: GameDefinitions): Set<string> => (state.outskirts ? enclosedTiles(state, defs) : new Set());
+export const barredToOutworks = (state: GameState, defs: GameDefinitions): ReadonlySet<string> => (state.outskirts ? enclosedTiles(state, defs) : new Set());
 
 /** يقسم المربعات على المكامن بالتساوي شرائح متجاورة / Splits the tiles evenly between the deposits as adjacent strips */
 const strips = (tiles: string[], parts: number): string[][] =>

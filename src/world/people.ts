@@ -9,6 +9,8 @@ import {
 } from '@babylonjs/core';
 import { styleOf } from '../assets/catalog';
 import { castWithin, whereIs, type Whereabouts } from '../core/day-cycle';
+import { watchTowers } from '../core/outer-guard';
+import { WATCH_TOWER_TOP } from '../assets/oasis-kit';
 import { postingOf, stretchAt, type Patrol, type Waypoint } from '../core/garrison';
 import { basket } from '../assets/oasis-shapes';
 import { bow, spear, staff } from '../assets/soldier-gear';
@@ -100,7 +102,7 @@ const TRADE_ROLES: Record<string, Role> = { farmer: 'farmer', carpenter: 'woodcu
 const OPEN_WORK = new Set(['field', 'quarry']);
 
 /** موضع حارس أو رامٍ: عند بوابة أو على برجها، أو على برج زاوية / A guard's or archer's post: at a gate or on its tower, or on a corner tower */
-type Post = { gate: CityGate; side: number; tower: boolean } | { corner: number };
+type Post = { gate: CityGate; side: number; tower: boolean } | { corner: number } | { outpost: Spot };
 /** سلاح يُعرف به الجندي؛ وبلا سلاح بوّاب من الأهالي قبل تجنيد الحراس / The arm a soldier is known by; without one, a townsman keeping the gate before guards are recruited */
 type Arm = 'spear' | 'bow' | 'staff';
 
@@ -287,7 +289,8 @@ export class People {
     const { day } = this;
     const near = (p: Spot) => Math.hypot(p.x - focus.x, p.z - focus.z) <= VIEW_TILES;
     const corners = this.site.corners();
-    const posting = postingOf(state, defs, day.gates.length, corners.length, civilGuardNow(state, defs, Date.now()).onDuty);
+    const outposts = watchTowers(state, defs, Date.now());
+    const posting = postingOf(state, defs, day.gates.length, corners.length, civilGuardNow(state, defs, Date.now()).onDuty, outposts.length);
     const places = (tower: boolean) => day.gates.flatMap((gate, g) => [-1, 1].map((side) => ({ id: `guard:${tower ? 'tower' : 'gate'}:${g}:${side}`, role: 'guard' as const, post: { gate, side, tower } })));
     // قبل تجنيد أول حارس يفتح البوابة رجلان من الأهالي / Before the first guard is recruited two townsmen open the gate
     // المتطوعون يتبدلون مع كل نوبة / Volunteers change with every shift
@@ -296,13 +299,14 @@ export class People {
     const keepers: Job[] = manned
       ? places(false).slice(0, manned).map((j, i) => (i < posting.guards ? { ...j, arm: 'spear' } : { ...j, id: `${j.id}:civil${shift}`, arm: 'staff' }))
       : places(false).slice(0, 2);
-    const archers: Job[] = [...places(true), ...corners.map((_, corner) => ({ id: `guard:corner:${corner}`, role: 'guard' as const, post: { corner } }))].slice(0, posting.archers).map((j) => ({ ...j, arm: 'bow' }));
+    const archers: Job[] = [...places(true), ...corners.map((_, corner) => ({ id: `guard:corner:${corner}`, role: 'guard' as const, post: { corner } })), ...outposts.map((t) => ({ id: `guard:outpost:${t.uid}`, role: 'guard' as const, post: { outpost: { x: t.x, z: t.z } } }))].slice(0, posting.archers).map((j) => ({ ...j, arm: 'bow' }));
     const patrols: Job[] = day.patrolling.filter(({ patrol, d }) => near(stretchAt(patrol, d).from)).flatMap(({ patrol }) => [-1, 1].map((side) => ({ id: `${patrol.id}:${side}`, role: 'guard' as const, arm: 'spear' as const, beat: { patrol, side } })));
     const { halfX, halfZ } = worldHalfExtents(this.world);
     const { tileSize } = this.world.settings;
     const posted = [...keepers, ...archers].filter(({ post }) => {
       if (!post) return false;
       if ('gate' in post) return near(post.gate.opening);
+      if ('outpost' in post) return near(post.outpost);
       return near({ x: (corners[post.corner].x + halfX) / tileSize, z: (corners[post.corner].z + halfZ) / tileSize });
     });
     return [...posted, ...patrols];
@@ -615,6 +619,13 @@ export class People {
     if ('corner' in post) {
       const top = this.site.corners()[post.corner];
       return this.watch(actor, top, top?.subtract(this.ground(this.heart)));
+    }
+    if ('outpost' in post) {
+      const metre = this.world.settings.tileSize / TILE_METRES;
+      const top = this.ground({ x: post.outpost.x + 0.5, z: post.outpost.z + 0.5 });
+      // سطح البرج فوق أرضه هو، فالأرض ليست كلها على ارتفاع واحد / The roof is above the tower's own ground, as the land is not all at one height
+      top.y = Math.max(0, sampleHeight(this.world, top.x, top.z)) + WATCH_TOWER_TOP * metre;
+      return this.watch(actor, top, top.subtract(this.ground(this.heart)));
     }
     const { gate, side, tower } = post;
     const outward = this.outward(gate);

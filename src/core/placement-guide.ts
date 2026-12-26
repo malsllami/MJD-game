@@ -2,7 +2,7 @@
 // File responsibility: placement guidance — each building's zone, its allowed and barred sites on the nation's land, and why a site is barred
 
 import { buildingAt, checkMove, connectedRoads, type Check, depositAt, hasRoadAccess, isFertile, isSettlementTile, isWaterTile, tileKey } from './economy';
-import { barredToOutworks, isOutwork } from './outskirts';
+import { barredToOutworks, enclosedTiles, isOutwork } from './outskirts';
 import { storeAnchors, storeTest } from './store-sites';
 import { isWallSpaced, touchesWall } from './wall-spacing';
 import type { BuildingDef, GameDefinitions, GameState, World } from './types';
@@ -52,6 +52,10 @@ export function zoneTest(defs: GameDefinitions, state: GameState, building: Buil
       // مع الأرض الخصبة يُقترح الخصب، وإلا الأطراف خارج السكن / With fertile land the fertile tiles are suggested, else the outskirts past the homes
       if (defs.world.plainFarmPercent < 100) return (x, z) => isFertile(state, x, z) && !barred.has(tileKey(x, z));
       return residentialZoneRadius > 0 ? (x, z) => distanceToGovernment(state, x, z) > residentialZoneRadius : null;
+    case 'outer': {
+      const inside = enclosedTiles(state, defs);
+      return (x, z) => !inside.has(tileKey(x, z));
+    }
     case 'industrial':
       return nearRoad(state, industrialRoadDistance, now);
     case 'storage': {
@@ -86,6 +90,8 @@ export function placementAdvice(
     case 'agricultural':
       if (defs.world.plainFarmPercent < 100) return `الأرض هنا غير خصبة فالإنتاج ${format(defs.world.plainFarmPercent)}٪ فقط؛ ابنِ على أرض خصبة قرب الماء`;
       return `يُنصح ببناء المزارع والحظائر على أطراف القرية بعد ${tiles(residentialZoneRadius, format)} من ${government} لتبقى قربه للمساكن`;
+    case 'outer':
+      return `${building.name} خارج السور، قرب المزارع والمراعي التي يحميها`;
     case 'storage': {
       const names = new Map(defs.buildings.map((b) => [b.id, b.name]));
       const near = [...new Set(storeAnchors(state, defs, building).map((b) => names.get(b.buildingId)))];
@@ -123,7 +129,7 @@ export function buildSites(defs: GameDefinitions, world: World, state: GameState
   const fitting = state.territory.filter(fits);
   const inZone = def.requiresDeposit ? null : zoneTest(defs, state, def, now);
   const zoned = inZone ? fitting.filter((k) => inZone(...(k.split(',').map(Number) as [number, number]))) : fitting;
-  const open = new Set(zoned.length || def.model === 'field' ? zoned : fitting);
+  const open = new Set(zoned.length || def.model === 'field' || def.zone === 'outer' ? zoned : fitting);
   return { open: [...open], barred: state.territory.filter((k) => !open.has(k)) };
 }
 
