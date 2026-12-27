@@ -4,7 +4,7 @@
 // It has its own engine and canvas, created on opening and disposed on closing, so it never weighs on the city's scene
 
 import {
-  ArcRotateCamera, Color3, Color4, DirectionalLight, Engine, HemisphericLight, Matrix, Mesh, MeshBuilder, PointerEventTypes, Scene, StandardMaterial, TransformNode, Vector3,
+  ArcRotateCamera, Camera, Color3, Color4, DirectionalLight, Engine, HemisphericLight, Matrix, Mesh, MeshBuilder, PointerEventTypes, Scene, StandardMaterial, TransformNode, Vector3,
 } from '@babylonjs/core';
 import type { RouteState } from '../core/realm';
 import type { Barrier, Trip } from '../core/types';
@@ -38,7 +38,11 @@ const VILLAGE_HALF = 2.9;
 /** أبعاد الكاميرا: الميل، وأقرب مسافة وأبعدها / Camera: tilt, nearest and farthest */
 const BETA = 0.88;
 const NEAR = 18;
-const FAR = 95;
+const FAR = 110;
+/** انتقال الكاميرا إلى إقليم، بالجزء المتبقي في الثانية / How the camera glides to a region, as the part left after a second */
+const GLIDE = 0.02;
+/** بُعد الكاميرا عند اختيار إقليم / The camera's distance when a region is chosen */
+const CLOSE = 44;
 const TAP_PX = 8;
 
 /** بُعد الإقليم على الخريطة: يتبع مسافته الحقيقية مع تقريب البعيد / A region's place on the map: follows its real distance, drawing far ones nearer */
@@ -65,6 +69,7 @@ export class WorldMapScene {
   private regions: Region[] = [];
   private readonly carts = new Map<string, TransformNode>();
   private drawn = '';
+  private goal: Vector3 | null = null;
   private readonly onResize = () => this.engine.resize();
 
   constructor(private readonly canvas: HTMLCanvasElement, view: MapView | null, onPick: (id: string | null) => void, private readonly onFrame: () => void) {
@@ -73,7 +78,9 @@ export class WorldMapScene {
     const scene = (this.scene = new Scene(this.engine));
     scene.clearColor = Color4.FromHexString('#12232aff');
     const tall = canvas.clientHeight > canvas.clientWidth;
-    const camera = (this.camera = new ArcRotateCamera('map', view?.alpha ?? -Math.PI / 2, BETA, view?.radius ?? (tall ? 82 : 56), new Vector3(view?.x ?? 0, 0, view?.z ?? 0), scene));
+    const camera = (this.camera = new ArcRotateCamera('map', view?.alpha ?? -Math.PI / 2, BETA, view?.radius ?? (tall ? 76 : 62), new Vector3(view?.x ?? 0, 0, view?.z ?? 0), scene));
+    // بالطول يُضبط المشهد على العرض حتى تظهر القرى على الجانبين / Upright, the view is fitted to the width so the villages on both sides show
+    if (tall) camera.fovMode = Camera.FOVMODE_HORIZONTAL_FIXED;
     camera.lowerBetaLimit = 0.35;
     camera.upperBetaLimit = 1.15;
     camera.lowerRadiusLimit = NEAR;
@@ -86,21 +93,29 @@ export class WorldMapScene {
     camera.useNaturalPinchZoom = true;
     camera.attachControl(canvas, true);
     const sky = new HemisphericLight('sky', new Vector3(0.2, 1, 0.1), scene);
-    sky.intensity = 0.75;
-    sky.groundColor = new Color3(0.32, 0.36, 0.4);
+    sky.intensity = 0.5;
+    sky.groundColor = new Color3(0.4, 0.42, 0.46);
     const sun = new DirectionalLight('sun', new Vector3(-0.6, -1, 0.45), scene);
-    sun.intensity = 1.05;
+    sun.intensity = 0.62;
     sun.diffuse = new Color3(1, 0.93, 0.8);
     let down = { x: 0, y: 0 };
     scene.onPointerObservable.add((info) => {
       const e = info.event as PointerEvent;
-      if (info.type === PointerEventTypes.POINTERDOWN) down = { x: e.clientX, y: e.clientY };
+      if (info.type === PointerEventTypes.POINTERDOWN) {
+        down = { x: e.clientX, y: e.clientY };
+        this.goal = null;
+      }
       else if (info.type === PointerEventTypes.POINTERUP && Math.hypot(e.clientX - down.x, e.clientY - down.y) <= TAP_PX) {
         const hit = scene.pick(scene.pointerX, scene.pointerY, (m) => m.name.startsWith('pick:'));
         onPick(hit?.pickedMesh ? hit.pickedMesh.name.slice(5) : null);
       }
     });
     this.engine.runRenderLoop(() => {
+      if (this.goal) {
+        Vector3.LerpToRef(camera.target, this.goal, 1 - GLIDE ** Math.min(0.1, this.engine.getDeltaTime() / 1000), camera.target);
+        camera.radius += (Math.min(camera.radius, CLOSE) - camera.radius) * 0.12;
+        if (Vector3.Distance(camera.target, this.goal) < 0.05) this.goal = null;
+      }
       scene.render();
       this.onFrame();
     });
@@ -111,6 +126,15 @@ export class WorldMapScene {
   get view(): Omit<MapView, 'selected'> {
     const { alpha, radius, target } = this.camera;
     return { alpha, radius, x: target.x, z: target.z };
+  }
+
+  /** تقترب الكاميرا من إقليم؛ وبالطول يعلو فوق البطاقة السفلية / The camera drifts toward a region; upright, it is lifted above the bottom sheet */
+  focus(id: string): void {
+    const region = this.regions.find((r) => r.id === id);
+    if (!region) return;
+    const tall = this.canvas.clientHeight > this.canvas.clientWidth;
+    const toward = this.camera.target.subtract(this.camera.position).multiplyByFloats(1, 0, 1).normalize();
+    this.goal = placeOf(region).scale(0.85).subtract(toward.scale(tall ? Math.min(this.camera.radius, CLOSE) * 0.5 : 0));
   }
 
   /** يعيد الرسم حين يتغير ما يُعرف أو تتغير الطرق فقط / Redraws only when what is known or the roads change */
@@ -158,7 +182,7 @@ export class WorldMapScene {
   project(id: string | null): { x: number; y: number; visible: boolean } {
     const region = this.regions.find((r) => r.id === id);
     const at = region ? placeOf(region) : Vector3.Zero();
-    at.y = region ? 4 : 6;
+    at.y = region ? 1.6 : 3.8;
     const [w, h] = [this.engine.getRenderWidth(), this.engine.getRenderHeight()];
     const p = Vector3.Project(at, Matrix.IdentityReadOnly, this.scene.getTransformMatrix(), this.camera.viewport.toGlobal(w, h));
     return { x: (p.x * this.canvas.clientWidth) / w, y: (p.y * this.canvas.clientHeight) / h, visible: p.z > 0 && p.z < 1 };

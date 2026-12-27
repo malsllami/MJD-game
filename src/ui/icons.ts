@@ -45,7 +45,7 @@ export const ICON_SPRITE = `
   <symbol id="i-chart" viewBox="0 0 16 16"><path fill="currentColor" d="M1 14h14v1.5H1zM2 8h3v5H2zm4.5-5h3v10h-3zM11 6h3v7h-3z"/></symbol>
   <symbol id="i-globe" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.6" fill="none" stroke="currentColor" stroke-width="1.5"/><path fill="none" stroke="currentColor" stroke-width="1.3" d="M1.5 8h13M8 1.4c4 4 4 9.2 0 13.200M8 1.400c-4 4-4 9.2 0 13.2"/></symbol>
   <symbol id="i-close" viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 4l8 8M12 4l-8 8"/></symbol>
-  <symbol id="i-hunt" viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" d="M4 1.500c7 2 9 6 9.5 10.500M4 1.500l9.5 10.500M2 14L11 5M11 5H7.800M11 5v3.2"/></symbol>
+  <symbol id="i-hunt" viewBox="0 0 16 16"><circle cx="6.8" cy="9.2" r="5.5" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="6.8" cy="9.2" r="2" fill="currentColor"/><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" d="M6.8 9.200L14 2M11.5 2H14v2.5"/></symbol>
   <symbol id="i-panel" viewBox="0 0 16 16"><path fill="currentColor" d="M1 2h14v12H1zm2 2v8h6V4z"/></symbol>
 </svg>`;
 

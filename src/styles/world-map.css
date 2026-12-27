@@ -55,11 +55,15 @@
 .wm-send input { min-width: 0; padding: 7px 12px; border: 1px solid var(--line); border-radius: 10px; background: #0b161a; color: var(--ink); font: 700 16px var(--body); }
 .wm-quote { color: var(--gold-soft); min-height: 1.6em; }
 
+/* التنبيهات تظهر فوق الخريطة / Notices show above the map */
+#hud > .toast { z-index: 50; }
+
 /* ===== داخل القرية / Inside a village ===== */
 .village-bar { position: absolute; top: calc(72px + var(--safe-t)); left: 50%; transform: translateX(-50%); z-index: 3; display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 14px; padding-inline: 14px 8px; white-space: nowrap; font-size: 14px; }
 .village-bar b { color: var(--gold-soft); }
 .village-bar small { color: var(--ink-soft); }
 .village-bar .text-btn { display: flex; align-items: center; gap: 6px; }
+.in-village .toast { margin-top: 52px; }
 .in-village [data-action='new-nation'], .in-village .world-btn { display: none !important; }
 .visiting .buildbar, .visiting [data-action='bulldoze'], .visiting .res, .visiting .res-more { display: none !important; }
 
@@ -67,6 +71,17 @@
   .village-bar { top: calc(var(--top, 60px) + var(--gap)); font-size: 13px; }
   .wm-legend { font-size: 11px; gap: 10px; padding: 6px 10px; }
   .wm-trips { max-width: 190px; max-height: 34dvh; overflow-y: auto; }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  /* ثمانية أزرار في عمود الأدوات لا تلامس شريط البناء / Eight buttons in the tool column stay clear of the build bar */
+  .toolnav { gap: 0; }
+  .toolnav button { padding-block: 7px; }
+  /* بالعرض تصطف الأزرار بجوار بعضها لتبقى التفاصيل ظاهرة / Sideways, the buttons sit side by side so the details stay in view */
+  .wm-card { top: calc(var(--gap) + var(--safe-t)); max-height: calc(100dvh - 2 * var(--gap) - var(--safe-t) - var(--safe-b)); z-index: 3; }
+  .wm-card header { padding: 8px 12px 4px; }
+  .wm-card footer { grid-auto-flow: column; grid-auto-columns: 1fr; padding: 8px 10px; }
+  .wm-btn { padding: 5px 4px; font-size: 12px; align-content: center; }
+  .wm-btn small { font-size: 10px; text-align: center; }
 }
 @media (max-width: 899px) and (orientation: portrait) {
   /* بالطول تصير البطاقة لوحًا سفليًا وتبقى الخريطة فوقها / Upright, the card becomes a bottom sheet with the map above it */

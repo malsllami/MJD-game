@@ -85,6 +85,7 @@ export class WorldMap {
     this.resource = '';
     this.deal = 'sell';
     this.refresh();
+    if (id) this.scene?.focus(id);
   }
 
   private village(): Village | undefined {
@@ -166,7 +167,7 @@ export class WorldMap {
     this.scene.moveTrips(realmOf(state).trips, Date.now());
     this.el.querySelectorAll<HTMLElement>('.wm-label').forEach((label) => {
       const p = this.scene!.project(label.dataset.region ?? null);
-      label.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(p.y)}px) translate(-50%, -50%)`;
+      label.style.transform = `translate(${Math.round(p.x)}px, ${Math.round(p.y)}px) translate(-50%, -100%)`;
       label.style.visibility = p.visible ? 'visible' : 'hidden';
     });
   }

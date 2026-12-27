@@ -13,6 +13,9 @@ import { esc } from '../utils/html';
 import type { GameScene } from '../world/game-scene';
 import type { GameSession } from './game-session';
 
+/** ما بين خبر وآخر، بالملي ثانية / The time between one piece of news and the next, in ms */
+const NEWS_MS = 4000;
+
 /** أين تجري اللعبة: المدينة، أو قرية يزورها اللاعب أو يديرها / Where the game runs: the city, or a village the player visits or runs */
 export interface Place {
   village: Village;
@@ -56,11 +59,22 @@ export function mountTravel(root: HTMLElement, defs: GameDefinitions, game: Game
     map.open(view);
   };
   root.addEventListener('click', (e) => (e.target as HTMLElement).closest('[data-action="world"]') && !map.isOpen && open(null));
+  // الأخبار تُروى واحدًا بعد آخر، وتنتظر رفع غطاء البداية / News is told one after another, and waits for the start cover to lift
+  const news: RealmEvent[] = [];
+  let next = Infinity;
   const nameOf = (id: string) => defs.villages.find((v) => v.id === id)?.name ?? '';
   return {
-    tell: () => session.takeEvents().forEach((event) => toast.show(story(event, nameOf(event.village), defs), 6000)),
+    tell: () => {
+      news.push(...session.takeEvents());
+      const now = performance.now();
+      if (!news.length || now < next) return;
+      next = now + NEWS_MS;
+      const event = news.shift()!;
+      toast.show(story(event, nameOf(event.village), defs), 6000);
+    },
     save: () => {},
     arrive: () => {
+      next = performance.now() + NEWS_MS;
       const view = takeMapView();
       if (view) open(view);
     },

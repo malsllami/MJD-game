@@ -7,6 +7,7 @@ import { armySize } from './army';
 import { capacityAt, pay, stockTiers, type Check } from './economy';
 import { governmentLevelOf } from './levels';
 import { CURRENCY } from './market';
+import { formatNumber } from '../utils/format';
 import { ageVillage, hasNeed, HOUR_MS, isJoined, MINUTE_MS, newRecord, realmOf, travelMs, villageById } from './realm';
 import type { GameDefinitions, GameState, Realm, Trip, TripKind, Village, VillageRecord } from './types';
 
@@ -56,7 +57,7 @@ export function dealLimit(defs: GameDefinitions, state: GameState, village: Vill
 
 /** ما يحتاجه إرسال المستكشفين / What sending scouts needs */
 export function checkScout(defs: GameDefinitions, state: GameState, village: Village): Check {
-  if (governmentLevelOf(defs, state) < village.discoverLevel) return no(`تُستكشف هذه الجهة عند مستوى الحكم ${village.discoverLevel}`);
+  if (governmentLevelOf(defs, state) < village.discoverLevel) return no(`تُستكشف هذه الجهة عند مستوى الحكم ${formatNumber(village.discoverLevel)}`);
   if (isJoined(realmOf(state).villages[village.id])) return no('القرية منضمة وأخبارها تصل دائمًا');
   if (realmOf(state).trips.some((t) => t.village === village.id && t.kind === 'scout')) return no('فرقة الاستكشاف في الطريق');
   const free = roadFree(defs, state);
@@ -69,7 +70,7 @@ export function checkDeal(defs: GameDefinitions, state: GameState, village: Vill
   if (!Number.isInteger(amount) || amount <= 0) return no('أدخل كمية صحيحة أكبر من صفر');
   const free = roadFree(defs, state);
   if (!free.ok) return free;
-  if (amount > defs.world.caravanCapacity) return no(`القافلة تحمل ${defs.world.caravanCapacity} على الأكثر`);
+  if (amount > defs.world.caravanCapacity) return no(`القافلة تحمل ${formatNumber(defs.world.caravanCapacity)} على الأكثر`);
   if (deal === 'buy') {
     if (resource !== village.product || !marketPrice(defs, resource)) return no('القرية لا تبيع هذا المورد');
     if (amount > record.stock) return no('المعروض في القرية أقل من ذلك');
@@ -87,8 +88,8 @@ export function checkJoin(defs: GameDefinitions, state: GameState, village: Vill
   if (isJoined(record)) return no('القرية منضمة إلى المملكة');
   if (realmOf(state).trips.some((t) => t.village === village.id && t.kind === 'guards')) return no('الحامية في الطريق إليها');
   if (record.intel < 3) return no('أرسل المستكشفين حتى تتأكد المعلومات');
-  if (record.loyalty < defs.world.loyaltyToJoin) return no(`الولاء ${Math.floor(record.loyalty)} من ${defs.world.loyaltyToJoin}؛ لبِّ احتياجها وتاجر معها`);
-  if (soldiersOf(state) < village.guards) return no(`تحتاج ${village.guards} جنديًا لحمايتها، ولديك ${soldiersOf(state)}`);
+  if (record.loyalty < defs.world.loyaltyToJoin) return no(`الولاء ${formatNumber(Math.floor(record.loyalty))} من ${formatNumber(defs.world.loyaltyToJoin)}؛ لبِّ احتياجها وتاجر معها`);
+  if (soldiersOf(state) < village.guards) return no(`تحتاج ${formatNumber(village.guards)} جنديًا لحمايتها، ولديك ${formatNumber(soldiersOf(state))}`);
   return roadFree(defs, state);
 }
 
