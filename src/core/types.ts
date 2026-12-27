@@ -119,6 +119,9 @@ export interface WorldSettings {
   raidMaxLossPercent: number;
   ransomPercent: number;
   awayRaidsMax: number;
+  /** المجلس: احتياطي كل مورد من سعته بالمئة قبل أن يغيّره اللاعب، ومدى توقع الإنتاج بالدقائق / The council: each resource's reserve as a percent of capacity until the player changes it, and how far output is forecast, in minutes */
+  councilReservePercent: number;
+  councilForecastMinutes: number;
   /** حماية الطرق: أكثر المرافقين لقافلة، وتكلفة نقطة الحراسة وجنودها / Road protection: a caravan's most escorts, and a guard post's cost and soldiers */
   maxEscort: number;
   roadPostCost: Record<string, number>;
@@ -545,6 +548,8 @@ export interface GameDefinitions {
   /** الحيوانات البرية والاعتداءات؛ فارغة = بلا صيد ولا تهديد / Wild animals and raids; empty = no hunting, no threats */
   animals: AnimalKind[];
   threats: ThreatKind[];
+  /** المستشارون بترتيب ظهورهم؛ فارغة = بلا ديوان / The advisors in order; empty = no council */
+  advisors: Advisor[];
   /** القرى البعيدة؛ فارغة = بلا خريطة عالم / The far villages; empty = no world map */
   villages: Village[];
 }
@@ -672,6 +677,63 @@ export interface Realm {
   tick: number;
 }
 
+/** مستشار في ديوان الحكم / An advisor in the council */
+export interface Advisor {
+  id: string;
+  name: string;
+  /** ما يراقبه / What they watch */
+  focus: string;
+  color: string;
+}
+
+/** ما تنفذه التوصية عند اعتمادها / What a recommendation carries out once approved */
+export type AdviceAction =
+  | { kind: 'recruit'; type: string; count: number }
+  | { kind: 'train'; profession: string; count: number }
+  | { kind: 'upgrade'; uid: string }
+  | { kind: 'strengthen' }
+  | { kind: 'government' }
+  /** اللاعب يختار الموقع بنفسه / The player picks the site */
+  | { kind: 'build'; building: string }
+  | { kind: 'connect'; uids: string[] }
+  | { kind: 'deal'; deal: 'sell' | 'gift'; village: string; resource: string; amount: number }
+  | { kind: 'scout'; village: string }
+  | { kind: 'post'; village: string };
+
+/** قرار معتمد يُتابَع حتى يكتمل / An approved decision, followed until it completes */
+export interface Decision {
+  id: string;
+  /** التوصية التي جاء منها / The recommendation it came from */
+  advice: string;
+  advisor: string;
+  title: string;
+  action: AdviceAction;
+  cost: Record<string, number>;
+  /** المحجوز الباقي له، خارج المخزون؛ يغيب قبل الحجز / What is still held for it, outside the stock; absent before reserving */
+  held?: Record<string, number>;
+  approvedAt: number;
+  reservedAt?: number;
+  startedAt?: number;
+  doneAt?: number;
+  /** وقت اكتمال كل وحدة بدأت / When each started unit completes */
+  ends: number[];
+  /** المبنى أو القافلة / The building or caravan */
+  link?: string;
+  /** لماذا ينتظر / Why it is waiting */
+  note?: string;
+  cancelled?: boolean;
+  /** هل زالت المشكلة عند الاكتمال؟ / Was the problem gone on completion? */
+  solved?: boolean;
+}
+
+/** ديوان الحكم: القرارات الجارية وسجل المكتمل / The council: running decisions and the log of finished ones */
+export interface Council {
+  /** احتياطي اللاعب بالمئة؛ يغيب فيُؤخذ من الشيت / The player's reserve percent; absent = the sheet's */
+  reserve?: number;
+  active: Decision[];
+  log: Decision[];
+}
+
 /** حالة الدولة أثناء اللعب / Nation state during play */
 export interface GameState {
   /** موقع القرية الأولى الذي اختاره اللاعب / The first village site chosen by the player */
@@ -733,6 +795,8 @@ export interface GameState {
   ponds?: string[];
   /** القرى والقوافل (تغيب قبل أول استكشاف) / Villages and caravans (absent before the first scouting) */
   realm?: Realm;
+  /** ديوان الحكم (يغيب قبل أول قرار) / The council (absent before the first decision) */
+  council?: Council;
   /** الشعلات في نقاط حرة (تغيب في حفظ أقدم) / Torches at free points (absent in older saves) */
   torches?: PlacedTorch[];
   /** آخر وقت حُسب عنده الإنتاج / Last time production was applied */

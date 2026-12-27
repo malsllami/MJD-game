@@ -71,7 +71,7 @@ export function mountTravel(root: HTMLElement, defs: GameDefinitions, game: Game
       if (!news.length || now < next) return;
       next = now + NEWS_MS;
       const event = news.shift()!;
-      toast.show(event.kind === 'raid' ? incidentText(defs, event.incident) : event.kind === 'hunt' ? huntText(defs, event.hunt) : story(event, nameOf(event.village), defs), 6000);
+      toast.show(newsText(event, defs, nameOf), 6000);
     },
     save: () => {},
     arrive: () => {
@@ -82,7 +82,15 @@ export function mountTravel(root: HTMLElement, defs: GameDefinitions, game: Game
   };
 }
 
-function story(event: Exclude<GameNews, { kind: 'raid' | 'hunt' }>, name: string, defs: GameDefinitions): string {
+/** خبر أي حدث / Any event's news */
+function newsText(event: GameNews, defs: GameDefinitions, nameOf: (id: string) => string): string {
+  if (event.kind === 'raid') return incidentText(defs, event.incident);
+  if (event.kind === 'hunt') return huntText(defs, event.hunt);
+  if (event.kind === 'decision') return `اكتمل قرار الديوان: ${event.decision.title}${event.decision.solved ? '، وزالت المشكلة' : ''}`;
+  return story(event, nameOf(event.village), defs);
+}
+
+function story(event: Exclude<GameNews, { kind: 'raid' | 'hunt' | 'decision' }>, name: string, defs: GameDefinitions): string {
   if (event.kind === 'found') return `عاد المستكشفون بخبر «${name}». افتح خريطة العالم لتراها`;
   if (event.kind === 'scouted') return `عاد المستكشفون بأخبار جديدة عن ${name}`;
   if (event.kind === 'joined') return `وصلت الحامية، وانضمت ${name} إلى المملكة! يمكنك الآن البناء فيها`;

@@ -143,6 +143,9 @@ const WORLD_SETTINGS = [
   { key: 'مبنى المستشفى', field: 'hospitalBuilding', type: 'string', description: 'معرف المبنى الذي يعالج الجنود المصابين' },
   { key: 'أسرة المستشفى لكل مستوى', field: 'hospitalBeds', type: 'number', description: 'كم مصابًا يعالج المستشفى معًا في كل مستوى' },
   { key: 'دقائق العلاج', field: 'healMinutes', type: 'number', description: 'مدة علاج المصاب على سرير؛ وبلا سرير ثلاثة أمثالها' },
+  // إضافة ديوان الحكم (addCouncil) / The council addition
+  { key: 'احتياطي الديوان', field: 'councilReservePercent', type: 'number', description: 'نسبة من سعة كل مورد لا تمسها قرارات الديوان، حتى يغيّرها اللاعب من بيت المال' },
+  { key: 'دقائق توقع بيت المال', field: 'councilForecastMinutes', type: 'number', description: 'المدة التي يُحسب لها الإنتاج المتوقع في بيت المال' },
   // إضافة يوم المدينة (addDayCycle): تحرك المشهد فقط ولا تغيّر الإنتاج / City day addition: moves the scene only, never production
   { key: 'ساعة فتح البوابة', field: 'gateOpenHour', type: 'number', description: 'ساعة فتح بوابة السور في يوم اللعبة من 0 إلى 24؛ 5.5 تعني الخامسة والنصف' },
   { key: 'ساعة إغلاق البوابة', field: 'gateCloseHour', type: 'number', description: 'ساعة بدء إغلاق بوابة السور؛ تنتظر العائدين نصف ساعة على الأكثر' },
@@ -408,6 +411,18 @@ const TABLES = [
       { name: 'نسبة الإصابات', field: 'woundPercent', type: 'number' },
       { name: 'كبير', field: 'large', type: 'boolean' },
       { name: 'الوصف', field: 'description', type: 'string' },
+      DISABLED_COLUMN,
+    ],
+  },
+  // إضافة ديوان الحكم (addCouncil)؛ المعرف يحدد منطق المستشار في اللعبة / The council addition; the id sets the advisor's logic in the game
+  {
+    id: 'advisors', name: 'المستشارون',
+    columns: [
+      { name: 'المعرف', field: 'id', type: 'string' },
+      { name: 'الاسم', field: 'name', type: 'string' },
+      { name: 'الاختصاص', field: 'focus', type: 'string' },
+      { name: 'اللون', field: 'color', type: 'string' },
+      { name: 'الترتيب', field: 'order', type: 'number' },
       DISABLED_COLUMN,
     ],
   },

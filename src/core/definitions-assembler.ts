@@ -52,6 +52,8 @@ export interface RawTables {
     id: string; name: string; role: string; governmentLevel: number | null; everyMinutes: number | null; strength: number | null; growthPercent: number | null;
     lossPercent: number | null; woundPercent: number | null; large?: boolean; description: string;
   }[];
+  /** اختيارية: لا يرسلها خادم أقدم من إضافة المستشارين / Optional: absent from servers older than the advisors addition */
+  advisors?: ({ id: string; name: string; focus: string; color: string } & Ordered)[];
   wallLevels?: { level: number | null; name: string; strength: number | null; governmentLevel: number | null; cost?: string[]; seconds: number | null; description: string }[];
   /** اختيارية: لا يرسلها خادم أقدم من إضافة مستويات القرية / Optional: absent from servers older than the village levels addition */
   governmentLevels?: {
@@ -164,6 +166,9 @@ const BACKWARD_COMPATIBLE: Partial<WorldSettings> = {
   raidMaxLossPercent: 5,
   ransomPercent: 3,
   awayRaidsMax: 3,
+  // الديوان يعمل حين يصل مستشاروه من الشيت / The council works once its advisors arrive from the sheet
+  councilReservePercent: 20,
+  councilForecastMinutes: 60,
   maxEscort: 6,
   roadPostCost: {},
   roadPostSoldiers: 2,
@@ -381,6 +386,7 @@ export function assembleDefinitions(raw: RawTables, version: string): GameDefini
     wallLevels: [...(raw.wallLevels ?? [])].filter((l) => l.level).sort((a, b) => a.level! - b.level!)
       .map((l) => ({ level: l.level!, name: l.name, strength: l.strength ?? 0, governmentLevel: l.governmentLevel ?? 1, cost: parseAmounts(l.cost), seconds: l.seconds ?? 0, description: l.description })),
     villages: villages(raw),
+    advisors: [...(raw.advisors ?? [])].filter((a) => a.id).sort(byOrder).map(({ id, name, focus, color }) => ({ id, name, focus, color })),
     animals: animals(raw),
     threats: threats(raw),
     governmentLevels: governmentLevels(raw.governmentLevels, stages),

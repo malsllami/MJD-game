@@ -123,6 +123,8 @@ const FOREST_FRONTIER = {
   hospitalBuilding: 'hospital',
   hospitalBeds: 4,
   healMinutes: 10,
+  councilReservePercent: 20,
+  councilForecastMinutes: 60,
   moreGatesLevel: 5,
   recentreDistance: 2,
   centralStoreLevel: 7,
@@ -305,6 +307,16 @@ const SEED_THREATS = [
   ['thieves', 'سرقة', 'theft', 9, 45, 12, 15, 2, 20, false, 'لصوص يتسللون إلى المخازن ليلًا'],
   ['ambush', 'كمين للقوافل', 'ambush', 10, 40, 6, 15, 40, 0, false, 'يقطعون الطريق على قافلة بلا حراسة؛ والخسارة نسبة من حمولتها'],
   ['band', 'عصابة مسلحة', 'band', 11, 75, 30, 20, 5, 25, true, 'مجموعة مسلحة تطلب المواجهة أو الفدية'],
+];
+
+/** المستشارون: [المعرف، الاسم، الاختصاص، اللون] / The advisors: [id, name, focus, colour] */
+const SEED_ADVISORS = [
+  ['military', 'العسكري', 'الجيش والسور والحراسة', '#8e2f25'],
+  ['economy', 'الاقتصادي', 'الإنتاج والاستهلاك والعمال', '#55793a'],
+  ['trade', 'التجاري', 'القوافل والأسواق والقرى', '#b5762b'],
+  ['engineering', 'الهندسي', 'المباني والطرق والتحصينات', '#5d7078'],
+  ['knowledge', 'المعرفي', 'التعليم والاستكشاف', '#2e6f8c'],
+  ['finance', 'المالي', 'موازنة كل القرارات', '#6a4d86'],
 ];
 
 /** الجيش: مبانيه وتكاليفها، والأسرّة، والأنواع [المعرف، الاسم، الرتبة، تكلفة التجنيد، المدة، الغذاء في الدقيقة] / The army: its buildings, costs, beds, and types [id, name, rank, recruiting cost, seconds, food per minute] */
@@ -643,6 +655,9 @@ const SEED_ROWS = {
       'المعرف': t[0], 'الاسم': t[1], 'الدور': t[2], 'مستوى الحكم المطلوب': t[3], 'كل كم دقيقة': t[4], 'القوة': t[5], 'زيادة القوة لكل مستوى': t[6],
       'نسبة الخسارة': t[7], 'نسبة الإصابات': t[8], 'كبير': t[9], 'الوصف': t[10],
     };
+  }),
+  advisors: SEED_ADVISORS.map(function (a, i) {
+    return { 'المعرف': a[0], 'الاسم': a[1], 'الاختصاص': a[2], 'اللون': a[3], 'الترتيب': i + 1 };
   }),
   wallLevels: SEED_WALL_LEVELS.map(function (l) {
     return { 'المستوى': l[0], 'الاسم': l[1], 'المتانة': l[2], 'مستوى الحكم المطلوب': l[3], 'تكلفة الترقية': l[4], 'مدة الترقية بالثواني': l[5], 'الوصف': l[6] };

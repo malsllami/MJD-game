@@ -11,7 +11,7 @@ import { checkClearing, startClearing } from '../core/frontier';
 import { checkTrade, trade, type Side } from '../core/market';
 import { openOutskirts } from '../core/outskirts';
 import { checkBuildingUpgrade, checkUpgrade, upgradeBuilding, upgradeGovernment } from '../core/progression';
-import type { BuildingDef, Deposit, GameDefinitions, GameState, Hunt, Incident, RaidPlan, RaidRule, Tile, Village, VillageMeasure, World } from '../core/types';
+import type { BuildingDef, Decision, Deposit, GameDefinitions, GameState, Hunt, Incident, RaidPlan, RaidRule, Tile, Village, VillageMeasure, World } from '../core/types';
 import { checkRecruit, recruit } from '../core/army';
 import { advanceRealm, checkDeal, checkJoin, checkScout, sendDeal, sendGuards, sendScout, type Deal, type RealmEvent } from '../core/caravans';
 import { realmOf, villageById } from '../core/realm';
@@ -31,13 +31,15 @@ import { checkWallUpgrade, strengthenWall } from '../core/wall-strength';
 import { closeGate, planGate, wholeGates, type GatePlan } from '../core/main-gates';
 import { layWallRoad } from '../core/wall-road';
 import { isRampart, spaceOldWall } from '../core/wall-spacing';
+import type { Advice } from '../core/advice';
+import { advanceDecisions, approve, cancel, checkApprove, fundedFor, setReserve, siteChosen } from '../core/decisions';
 import type { SaveService } from '../services/save-service';
 
 /** كيف بدأت الجلسة / How the session started */
 export type SessionStart = { kind: 'new' } | { kind: 'resumed'; resume: Resume };
 
 /** خبر يُروى للاعب / A piece of news told to the player */
-export type GameNews = RealmEvent | { kind: 'raid'; incident: Incident } | { kind: 'hunt'; hunt: Hunt };
+export type GameNews = RealmEvent | { kind: 'raid'; incident: Incident } | { kind: 'hunt'; hunt: Hunt } | { kind: 'decision'; decision: Decision };
 
 export class GameSession {
   private constructor(
@@ -86,9 +88,12 @@ export class GameSession {
     const raids = advanceRaids(this.current, this.defs, now);
     const realm = advanceRealm(raids.state, this.defs, now);
     const hunts = advanceHunts(realm.state, this.defs, since, now);
-    this.current = hunts.state;
+    // القرارات بعد وصول ما في الطريق، فتجد مواردها حاضرة / Decisions come after arrivals, so they find their resources in place
+    const council = advanceDecisions(hunts.state, this.defs, this.world, now, () => crypto.randomUUID());
+    this.current = council.state;
     const news: GameNews[] = [
       ...raids.incidents.map((incident) => ({ kind: 'raid' as const, incident })), ...realm.events, ...hunts.back.map((hunt) => ({ kind: 'hunt' as const, hunt })),
+      ...council.done.map((decision) => ({ kind: 'decision' as const, decision })),
     ];
     this.events.push(...news);
     if (news.length) this.persist();
@@ -176,12 +181,46 @@ export class GameSession {
   /** محاولة وضع مبنى / Try to place a building */
   place(building: BuildingDef, tile: Tile, now: number): Check {
     this.tick(now);
-    const check = checkPlacement(this.defs, this.world, this.current, building, tile, now);
+    // مبنى قرره الديوان يُدفع مما حُجز له / A building the council decided on is paid from what was held for it
+    const before = this.current;
+    const funded = fundedFor(before, building.id);
+    const check = checkPlacement(this.defs, this.world, funded, building, tile, now);
     if (check.ok) {
-      this.current = placeBuilding(this.current, building, tile, now, crypto.randomUUID());
+      const uid = crypto.randomUUID();
+      this.current = siteChosen(before, placeBuilding(funded, building, tile, now, uid), building.id, uid, now);
       this.persist();
     }
     return check;
+  }
+
+  /** الحالة التي يُعاين بها مبنى، ومعها ما حجزه الديوان له / The state a building is previewed with, including what the council holds for it */
+  stateFor(building: BuildingDef): GameState {
+    return fundedFor(this.current, building.id);
+  }
+
+  // ===== ديوان الحكم / The council =====
+
+  /** اعتماد توصية، ويبدأ حجزها فورًا / Approve a recommendation; reserving starts at once */
+  approve(advice: Advice, now: number): Check {
+    this.tick(now);
+    const check = checkApprove(this.current, advice);
+    if (check.ok) {
+      this.current = approve(this.current, advice, now, crypto.randomUUID());
+      this.tick(now);
+      this.persist();
+    }
+    return check;
+  }
+
+  cancelDecision(id: string, now: number): void {
+    this.tick(now);
+    this.current = cancel(this.current, id, now);
+    this.persist();
+  }
+
+  setReserve(percent: number): void {
+    this.current = setReserve(this.current, percent);
+    this.persist();
   }
 
   /** رسم طريق على حواف بين المربعات / Lay a road along edges between tiles */

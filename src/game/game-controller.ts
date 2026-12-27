@@ -568,11 +568,12 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     const road = b.requiresRoad || !decor ? availableRoad() : undefined;
     const found = road ? autoRoadPath(defs, world, session.state, road, tile, now) : [];
     const path = !b.requiresRoad && found && found.length > BRANCH_MAX ? [] : found;
-    const planned = road && path?.length ? placeRoadPath(session.state, defs, world, road, path, now, () => 'preview') : null;
+    const funds = session.stateFor(b);
+    const planned = road && path?.length ? placeRoadPath(funds, defs, world, road, path, now, () => 'preview') : null;
     const autoRoad = planned && !planned.stoppedBy ? path! : [];
     const roadCost = road ? Object.fromEntries(Object.entries(road.cost).map(([id, n]) => [id, n * (planned?.placed ?? 0)])) : {};
-    const placing = checkPlacement(defs, world, autoRoad.length ? planned!.state : session.state, b, tile, now);
-    const check = placing.ok ? checkSite(defs, world, session.state, b, tile, now, formatNumber) : placing;
+    const placing = checkPlacement(defs, world, autoRoad.length ? planned!.state : funds, b, tile, now);
+    const check = placing.ok ? checkSite(defs, world, funds, b, tile, now, formatNumber) : placing;
     roadPreview.showEdges(autoRoad, new Color3(1, 0.85, 0.35));
     ghost.show(partsFor(styleOf(b), `preview-${b.id}`, era()), tile, check.ok ? 'ok' : 'bad');
     showWatchReach(b, tile);
