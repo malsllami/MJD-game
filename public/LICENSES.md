@@ -34,3 +34,7 @@ Assets are imported with `tools/import-assets.mjs`, which downsizes textures and
 
 الأصوات مقصوصة وموازنة العلوّ ومحوّلة إلى MP3 أحادي بمعدل 64 ك.ب/ث.
 The sounds were trimmed, levelled and converted to 64 kbps mono MP3.
+
+## الخطوط / Fonts
+
+- Readex Pro وReem Kufi — رخصة SIL Open Font License 1.1، عبر حزم Fontsource / SIL Open Font License 1.1, through the Fontsource packages.
