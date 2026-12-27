@@ -75,7 +75,9 @@ import { isWallRoad } from '../core/wall-road';
 import { GROUPS } from '../ui/plan-preview';
 import { wallWorks } from '../core/wall-works';
 import { saveSceneTime } from '../services/scene-time-store';
+import { clearVillages } from '../services/village-store';
 import type { GameSession } from './game-session';
+import { mountTravel, type Place } from './world-travel';
 
 const TICK_MS = 250;
 const HUD_MS = 500;
@@ -135,7 +137,7 @@ type Mode =
  * يشغّل اللعبة فوق مشهد وجلسة جاهزين
  * Runs the game on top of a ready scene and session
  */
-export function startGame(root: HTMLElement, defs: GameDefinitions, world: World, game: GameScene, session: GameSession, worldChanged: boolean): void {
+export function startGame(root: HTMLElement, defs: GameDefinitions, world: World, game: GameScene, session: GameSession, worldChanged: boolean, place: Place | null = null): void {
   const byId = new Map(defs.buildings.map((b) => [b.id, b]));
   const terrainById = new Map(defs.terrain.map((t) => [t.id, t]));
   const depositTypeById = new Map(defs.deposits.map((d) => [d.id, d]));
@@ -348,6 +350,10 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     },
     (expanded) => root.classList.toggle('map-expanded', expanded),
   );
+
+  const travel = mountTravel(root, defs, game, session, toast, place);
+  /** زيارة قرية لم تنضم: مشاهدة بلا أوامر / Visiting a village that has not joined: looking, with no orders */
+  const visiting = !!place && !place.joined;
 
   let mode: Mode = { kind: 'idle' };
   let gridAlways = false;
@@ -691,6 +697,10 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
   // ===== التحديد والأوامر / Selection and commands =====
 
   game.onTileClick((tile, at, sight) => {
+    if (visiting) {
+      const seen = byId.get(buildingAt(session.state, tile.x, tile.z)?.buildingId ?? '');
+      return void (seen && toast.show(seen.name));
+    }
     if (mode.kind === 'torch') return previewTorch(mode.building, at, mode.movingUid);
     if (mode.kind === 'place') return previewBuild(mode.building, tile);
     if (mode.kind === 'move') return previewMove(mode.uid, tile);
@@ -1344,6 +1354,7 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
   function refresh(force = false): void {
     const now = Date.now();
     session.tick(now);
+    travel.tell();
     const state = session.state;
     followCentre();
     // الأرض تُسوّى تحت المباني، والطبيعة تُزال منها ومن جوانب الطرق / Level under buildings; clear nature there and beside roads
@@ -1526,6 +1537,7 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
   window.setInterval(() => refresh(), TICK_MS);
   const saveNow = () => {
     session.persist();
+    travel.save(Date.now());
     saveSceneTime(game.dayNight.dayFraction);
   };
   window.setInterval(saveNow, AUTOSAVE_MS);
@@ -1542,6 +1554,7 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
       return toast.show(`اضغط «دولة جديدة» مرة أخرى خلال ${formatNumber(CONFIRM_MS / 1000)} ثوانٍ لحذف دولتك الحالية والبدء من جديد`);
     }
     session.abandon();
+    clearVillages();
     location.reload();
   });
 
@@ -1566,6 +1579,8 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
   /** رسالة البداية / Start message */
   function announceStart(): void {
     const s = session.start;
+    travel.arrive();
+    if (place) return;
     if (worldChanged) {
       toast.show('تغيّر شكل العالم في قاعدة البيانات أو في اللعبة، فبدأت دولة جديدة', 6000);
     } else if (s.kind === 'new') {

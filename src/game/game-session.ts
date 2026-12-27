@@ -11,8 +11,10 @@ import { checkClearing, startClearing } from '../core/frontier';
 import { checkTrade, trade, type Side } from '../core/market';
 import { openOutskirts } from '../core/outskirts';
 import { checkBuildingUpgrade, checkUpgrade, upgradeBuilding, upgradeGovernment } from '../core/progression';
-import type { BuildingDef, Deposit, GameDefinitions, GameState, Tile, World } from '../core/types';
+import type { BuildingDef, Deposit, GameDefinitions, GameState, Tile, Village, VillageMeasure, World } from '../core/types';
 import { checkRecruit, recruit } from '../core/army';
+import { advanceRealm, checkDeal, checkJoin, checkScout, sendDeal, sendGuards, sendScout, type Deal, type RealmEvent } from '../core/caravans';
+import { realmOf, villageById } from '../core/realm';
 import { checkVolunteer, withVolunteers } from '../core/civil-guard';
 import { postingOf, postsIn } from '../core/garrison';
 import { checkTraining, releaseTrained, startTraining } from '../core/training';
@@ -55,7 +57,12 @@ export class GameSession {
 
   /** دولة جديدة في الموقع المختار / New nation at the chosen site */
   static create(defs: GameDefinitions, world: World, saves: SaveService, site: { x: number; z: number }, now: number): GameSession {
-    return new GameSession(defs, world, saves, createInitialState(defs, world, site, now), { kind: 'new' });
+    return GameSession.begin(defs, world, saves, createInitialState(defs, world, site, now));
+  }
+
+  /** البدء من حالة جاهزة، مثل قرية تأسست / Begin from a ready state, such as a founded village */
+  static begin(defs: GameDefinitions, world: World, saves: SaveService, state: GameState): GameSession {
+    return new GameSession(defs, world, saves, state, { kind: 'new' });
   }
 
   get state(): GameState {
@@ -65,6 +72,53 @@ export class GameSession {
   /** حساب الزمن حتى الآن / Advance time up to now */
   tick(now: number): void {
     this.current = advance(this.current, this.defs, this.world, now);
+    if (!this.current.realm) return;
+    const { state, events } = advanceRealm(this.current, this.defs, now);
+    this.current = state;
+    this.events.push(...events);
+    if (events.length) this.persist();
+  }
+
+  private readonly events: RealmEvent[] = [];
+  /** ما حدث على طرق القرى منذ آخر سؤال / What happened on the villages' roads since last asked */
+  takeEvents(): RealmEvent[] {
+    return this.events.splice(0);
+  }
+
+  /** ينفّذ أمرًا على قرية بعد فحصه / Carries out an order on a village after its check */
+  private order(id: string, now: number, check: (v: Village) => Check, run: (v: Village) => GameState): Check {
+    this.tick(now);
+    const village = villageById(this.defs, id);
+    if (!village) return { ok: false, reason: 'القرية غير معروفة' };
+    const result = check(village);
+    if (result.ok) {
+      this.current = run(village);
+      this.persist();
+    }
+    return result;
+  }
+
+  /** إرسال مستكشفين إلى قرية / Send scouts to a village */
+  scout(id: string, now: number): Check {
+    return this.order(id, now, (v) => checkScout(this.defs, this.current, v), (v) => sendScout(this.current, this.defs, v, now, crypto.randomUUID()));
+  }
+
+  /** إرسال قافلة بيع أو شراء أو هدية / Send a caravan that sells, buys or gives */
+  deal(id: string, deal: Deal, resource: string, amount: number, now: number): Check {
+    return this.order(id, now, (v) => checkDeal(this.defs, this.current, v, deal, resource, amount), (v) => sendDeal(this.current, this.defs, v, deal, resource, amount, now, crypto.randomUUID()));
+  }
+
+  /** قبول انضمام قرية: تنطلق حاميتها إليها / Accept a village joining: its garrison sets out */
+  join(id: string, now: number): Check {
+    return this.order(id, now, (v) => checkJoin(this.defs, this.current, v), (v) => sendGuards(this.current, this.defs, v, now, crypto.randomUUID()));
+  }
+
+  /** ما قيس داخل قرية عند آخر دخول / What was measured inside a village on the last entry */
+  recordMeasure(id: string, measured: VillageMeasure): void {
+    const realm = realmOf(this.current);
+    const record = realm.villages[id];
+    if (record?.joinedAt === undefined) return;
+    this.current = { ...this.current, realm: { ...realm, villages: { ...realm.villages, [id]: { ...record, measured } } } };
   }
 
   /** محاولة وضع مبنى / Try to place a building */

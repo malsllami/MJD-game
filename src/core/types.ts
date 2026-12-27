@@ -89,6 +89,27 @@ export interface WorldSettings {
   storeReach: number;
   /** بعد ما يحميه برج المراقبة حوله بالمربعات / How far a watch tower protects around it, in tiles */
   watchTowerReach: number;
+  /** القوافل والقرى / Caravans and villages */
+  caravanSpeed: number;
+  caravanCapacity: number;
+  maxCaravans: number;
+  caravanCost: Record<string, number>;
+  scoutCost: Record<string, number>;
+  scoutSpeedPercent: number;
+  barrierPercents: Record<string, number>;
+  intelFreshHours: number;
+  villageBuyPercent: number;
+  villageSellPercent: number;
+  loyaltyPerNeed: number;
+  loyaltyPerGift: number;
+  loyaltyPerTrade: number;
+  loyaltyToJoin: number;
+  loyaltyDecayPerHour: number;
+  needMinutes: number;
+  tributePercent: number;
+  tributeMinutes: number;
+  villageHallName: string;
+  villageMaxLevel: number;
   /** مستوى الحكم الذي تُفتح عنده بوابة رئيسية لكل جهة بعد الأولى / The government level that opens a main gate on each side after the first */
   moreGatesLevel: number;
   /** أقل فرق بالمربعات بين المركز ووسط المدينة يستحق اقتراح نقله / The least distance in tiles between the centre and the city's middle worth suggesting a move */
@@ -366,6 +387,38 @@ export interface WallLevel {
   description: string;
 }
 
+/** ما يفصل القرية عن المدينة / What separates a village from the city */
+export type Barrier = 'none' | 'mountain' | 'river' | 'desert' | 'forest';
+
+/** قرية بعيدة على خريطة العالم / A far village on the world map */
+export interface Village {
+  id: string;
+  name: string;
+  specialty: string;
+  icon: string;
+  color: string;
+  /** مستوى الحكم الذي تُستكشف عنده / The government level at which it can be scouted */
+  discoverLevel: number;
+  /** اتجاهها بالدرجات: 0 شرقًا، و90 شمالًا / Its direction in degrees: 0 east, 90 north */
+  angle: number;
+  /** بُعدها بالكيلومتر / Its distance in kilometres */
+  distance: number;
+  barrier: Barrier;
+  /** مستوى تطورها حين تُكتشف / Its development level when found */
+  level: number;
+  seed: number;
+  /** المورد الذي تبيعه / The resource it sells */
+  product: string;
+  /** ما تحتاجه كل مرة / What it needs each time */
+  needs: Record<string, number>;
+  /** أقصى ما تعرضه للبيع / The most it offers for sale */
+  stock: number;
+  /** جنود حمايتها عند الانضمام / Soldiers to protect it on joining */
+  guards: number;
+  buildings: string[];
+  description: string;
+}
+
 /** كل تعريفات اللعبة دفعة واحدة / Full game definitions bundle */
 export interface GameDefinitions {
   version: string;
@@ -393,6 +446,8 @@ export interface GameDefinitions {
   soldierTypes: SoldierType[];
   /** مستويات متانة السور تصاعديًا؛ فارغة = بلا ترقية / The wall's strength levels, ascending; empty = no upgrade */
   wallLevels: WallLevel[];
+  /** القرى البعيدة؛ فارغة = بلا خريطة عالم / The far villages; empty = no world map */
+  villages: Village[];
 }
 
 /** مربع منطقي في شبكة العالم / Logical tile of the world grid */
@@ -457,6 +512,63 @@ export interface PlacedTorch {
   completesAt: number;
 }
 
+/** ما تعرفه المملكة عن قرية وعلاقتها بها / What the kingdom knows of a village and how they stand */
+export interface VillageRecord {
+  /** المعلومات: 1 سماع، و2 جزئية، و3 مؤكدة / Knowledge: 1 hearsay, 2 partial, 3 confirmed */
+  intel: 1 | 2 | 3;
+  /** متى وصلت آخر معلومات / When the last word arrived */
+  seenAt: number;
+  /** ارتباطها بالمملكة من 0 إلى 100 / Its attachment to the kingdom, 0 to 100 */
+  loyalty: number;
+  /** المعروض للبيع من منتجها / Its product on offer */
+  stock: number;
+  /** ما بقي من احتياجها؛ فارغ = اكتفت / What remains of its need; empty = satisfied */
+  need: Record<string, number>;
+  /** متى ظهر احتياجها، أو متى يظهر التالي حين تكتفي / When its need appeared, or when the next will once satisfied */
+  needAt: number;
+  /** وقت انضمامها، والحامية التي تحرسها / When it joined, and the soldiers guarding it */
+  joinedAt?: number;
+  guards?: Record<string, number>;
+  /** نصيب المملكة المتجمع في القرية، وآخر قافلة حملته / The kingdom's share gathered there, and the last caravan that took it */
+  pending?: Record<string, number>;
+  tributeAt?: number;
+  /** ما قيس داخل القرية عند آخر دخول / What was measured inside the village on the last entry */
+  measured?: VillageMeasure;
+}
+
+/** قياس قرية يديرها اللاعب من الداخل / A measure of a village the player runs from the inside */
+export interface VillageMeasure {
+  population: number;
+  level: number;
+  /** الإنتاج الكامل في الدقيقة قبل نصيب المملكة / Full output per minute, before the kingdom's share */
+  output: Record<string, number>;
+}
+
+export type TripKind = 'scout' | 'sell' | 'gift' | 'buy' | 'guards' | 'tribute';
+
+/** رحلة على طريق قرية / A trip on a village's road */
+export interface Trip {
+  id: string;
+  kind: TripKind;
+  village: string;
+  departs: number;
+  /** وصولها إلى القرية، ثم عودتها إلى المدينة / Reaching the village, then coming back to the city */
+  arrives: number;
+  returns: number;
+  cargo: Record<string, number>;
+  /** ما تعود به / What it brings back */
+  back?: Record<string, number>;
+  reached?: boolean;
+}
+
+/** علاقات المملكة خارج المدينة / The kingdom's affairs beyond the city */
+export interface Realm {
+  villages: Record<string, VillageRecord>;
+  trips: Trip[];
+  /** آخر وقت حُسبت عنده / The last time it was worked out */
+  tick: number;
+}
+
 /** حالة الدولة أثناء اللعب / Nation state during play */
 export interface GameState {
   /** موقع القرية الأولى الذي اختاره اللاعب / The first village site chosen by the player */
@@ -511,6 +623,8 @@ export interface GameState {
   springs?: string[];
   /** البرك الطبيعية التي صارت داخل أرض الدولة، تُحدَّث مع الزمن (تغيب في حفظ أقدم وتُملأ عند فتحه) / Natural ponds now on the nation's land, kept up to date with time (absent in older saves and filled on opening) */
   ponds?: string[];
+  /** القرى والقوافل (تغيب قبل أول استكشاف) / Villages and caravans (absent before the first scouting) */
+  realm?: Realm;
   /** الشعلات في نقاط حرة (تغيب في حفظ أقدم) / Torches at free points (absent in older saves) */
   torches?: PlacedTorch[];
   /** آخر وقت حُسب عنده الإنتاج / Last time production was applied */

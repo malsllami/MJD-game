@@ -2,7 +2,7 @@
 // File responsibility: assembles raw database tables into complete, ordered game definitions
 
 import type {
-  BuildingLevel, BuildingStyle, DepositType, EntityType, GameDefinitions, GovernmentLevel, PlacementZone, Profession, Stage, WallStyle, WorldSettings,
+  Barrier, BuildingLevel, BuildingStyle, DepositType, EntityType, GameDefinitions, GovernmentLevel, PlacementZone, Profession, Stage, WallStyle, WorldSettings,
 } from './types';
 
 /** صف خام بترتيب اختياري / Raw row with optional ordering */
@@ -39,6 +39,10 @@ export interface RawTables {
   /** اختيارية: لا يرسلها خادم أقدم من إضافة الجيش / Optional: absent from servers older than the army addition */
   soldierTypes?: { id: string; name: string; rank: number | null; cost?: string[]; trainSeconds: number | null; foodPerMinute: number | null }[];
   /** اختيارية: لا يرسلها خادم أقدم من إضافة متانة السور / Optional: absent from servers older than the wall strength addition */
+  villages?: {
+    id: string; name: string; specialty: string; icon: string; color: string; discoverLevel: number | null; angle: number | null; distance: number | null; barrier?: string;
+    level: number | null; seed: number | null; product: string; needs?: string[]; stock: number | null; guards: number | null; buildings?: string[]; description: string;
+  }[];
   wallLevels?: { level: number | null; name: string; strength: number | null; governmentLevel: number | null; cost?: string[]; seconds: number | null; description: string }[];
   /** اختيارية: لا يرسلها خادم أقدم من إضافة مستويات القرية / Optional: absent from servers older than the village levels addition */
   governmentLevels?: {
@@ -122,6 +126,27 @@ const BACKWARD_COMPATIBLE: Partial<WorldSettings> = {
   // المخازن المتخصصة / Specialised stores
   storeReach: 3,
   watchTowerReach: 4,
+  // القوافل تعمل حين تصل القرى من الشيت / Caravans work once the villages arrive from the sheet
+  caravanSpeed: 10,
+  caravanCapacity: 300,
+  maxCaravans: 3,
+  caravanCost: {},
+  scoutCost: {},
+  scoutSpeedPercent: 100,
+  barrierPercents: {},
+  intelFreshHours: 12,
+  villageBuyPercent: 100,
+  villageSellPercent: 100,
+  loyaltyPerNeed: 8,
+  loyaltyPerGift: 14,
+  loyaltyPerTrade: 3,
+  loyaltyToJoin: 80,
+  loyaltyDecayPerHour: 2,
+  needMinutes: 20,
+  tributePercent: 33,
+  tributeMinutes: 10,
+  villageHallName: '',
+  villageMaxLevel: 7,
   // البوابات الرئيسية: تعمل بهذه القيمة حتى تصل من الشيت / Main gates run on this value until the sheet provides it
   moreGatesLevel: 5,
   // اقتراح نقل المركز / Suggesting the centre's move
@@ -188,6 +213,19 @@ function buildingLevels(raw: RawTables['buildingLevels']): BuildingLevel[] {
   }));
 }
 
+const BARRIERS: Barrier[] = ['none', 'mountain', 'river', 'desert', 'forest'];
+
+/** القرى البعيدة؛ قرية منتجها أو مبانيها غير معروفة تُترك مبانيها المعروفة وحدها / The far villages; unknown buildings are dropped from a village */
+function villages(raw: RawTables): GameDefinitions['villages'] {
+  const ids = new Set(raw.buildings.map((b) => b.id));
+  return (raw.villages ?? []).filter((v) => v.id && raw.resources.some((r) => r.id === v.product)).map((v) => ({
+    id: v.id, name: v.name, specialty: v.specialty, icon: v.icon, color: v.color, discoverLevel: v.discoverLevel ?? 1, angle: v.angle ?? 0,
+    distance: Math.max(1, v.distance ?? 1), barrier: known(BARRIERS, v.barrier) ?? 'none', level: Math.max(1, v.level ?? 1), seed: v.seed ?? 1,
+    product: v.product, needs: parseAmounts(v.needs), stock: v.stock ?? 0, guards: v.guards ?? 0, buildings: (v.buildings ?? []).filter((id) => ids.has(id)),
+    description: v.description,
+  }));
+}
+
 const ZONES: PlacementZone[] = ['residential', 'administrative', 'industrial', 'agricultural', 'storage', 'outer'];
 
 /** منطقة معروفة أو null (القيمة الفارغة أو غير المعروفة بلا اقتراح) / A known zone or null (empty or unknown means no suggestion) */
@@ -203,8 +241,12 @@ function zoneOf(raw: string | undefined): PlacementZone | null {
 function worldSettings(raw: Partial<WorldSettings>): WorldSettings {
   const world = { ...BACKWARD_COMPATIBLE, ...raw } as WorldSettings;
   const mode = String(world.worldMode ?? '').trim().toLowerCase();
-  const unlocks: unknown = world.buildingUnlocks;
-  return { ...world, worldMode: mode === 'flat' ? 'flat' : 'continent', buildingUnlocks: Array.isArray(unlocks) ? parseAmounts(unlocks) : (world.buildingUnlocks ?? {}) };
+  /** قائمة "معرف:كمية" من الشيت، أو قاموس القيمة الاحتياطية / An "id:amount" list from the sheet, or the fallback's record */
+  const amounts = (v: unknown): Record<string, number> => (Array.isArray(v) ? parseAmounts(v) : ((v as Record<string, number>) ?? {}));
+  return {
+    ...world, worldMode: mode === 'flat' ? 'flat' : 'continent', buildingUnlocks: amounts(world.buildingUnlocks),
+    caravanCost: amounts(world.caravanCost), scoutCost: amounts(world.scoutCost), barrierPercents: amounts(world.barrierPercents),
+  };
 }
 
 /** جمع صفوف (مبنى، مورد، كمية) في قاموس لكل مبنى / Sum (building, resource, amount) rows per building */
@@ -293,6 +335,7 @@ export function assembleDefinitions(raw: RawTables, version: string): GameDefini
       .map((t) => ({ id: t.id, name: t.name, cost: parseAmounts(t.cost), trainSeconds: t.trainSeconds ?? 0, foodPerMinute: t.foodPerMinute ?? 0 })),
     wallLevels: [...(raw.wallLevels ?? [])].filter((l) => l.level).sort((a, b) => a.level! - b.level!)
       .map((l) => ({ level: l.level!, name: l.name, strength: l.strength ?? 0, governmentLevel: l.governmentLevel ?? 1, cost: parseAmounts(l.cost), seconds: l.seconds ?? 0, description: l.description })),
+    villages: villages(raw),
     governmentLevels: governmentLevels(raw.governmentLevels, stages),
     buildingLevels: buildingLevels(raw.buildingLevels),
     startBuildings: [...(raw.startBuildings ?? [])].sort(byOrder).map((r) => r.buildingId).filter((id) => raw.buildings.some((b) => b.id === id)),

@@ -90,6 +90,26 @@ const FOREST_FRONTIER = {
   pondWaterPerTile: 2,
   storeReach: 3,
   watchTowerReach: 4,
+  caravanSpeed: 10,
+  caravanCapacity: 300,
+  maxCaravans: 3,
+  caravanCost: 'food:20, gold:15',
+  scoutCost: 'food:60, gold:50',
+  scoutSpeedPercent: 160,
+  barrierPercents: 'mountain:160, river:130, desert:145, forest:120',
+  intelFreshHours: 12,
+  villageBuyPercent: 80,
+  villageSellPercent: 130,
+  loyaltyPerNeed: 8,
+  loyaltyPerGift: 14,
+  loyaltyPerTrade: 3,
+  loyaltyToJoin: 80,
+  loyaltyDecayPerHour: 2,
+  needMinutes: 20,
+  tributePercent: 33,
+  tributeMinutes: 10,
+  villageHallName: 'دار الشيخ',
+  villageMaxLevel: 7,
   moreGatesLevel: 5,
   recentreDistance: 2,
   centralStoreLevel: 7,
@@ -251,6 +271,23 @@ const SEED_ARMY_IDS = ['guards_house', 'soldiers_house'];
 const SEED_ARMY_COSTS = [['guards_house', 'wood', 120], ['guards_house', 'stone', 80], ['soldiers_house', 'wood', 200], ['soldiers_house', 'stone', 200]];
 const SEED_MOSQUE_COSTS = [['mosque', 'wood', 150], ['mosque', 'stone', 250]];
 const SEED_WATCH_TOWER_COSTS = [['watch_tower', 'wood', 100], ['watch_tower', 'stone', 160]];
+/** القرى البعيدة على خريطة العالم؛ سكانها وإنتاجها من مبانيها / The far villages on the world map; people and output come from their buildings */
+const SEED_VILLAGES = [
+  // المعرف، الاسم، التخصص، الأيقونة، اللون، المستوى، الاتجاه، المسافة، الفاصل، التطور، البذرة، المنتج، الاحتياج، المعروض، الجنود، المباني، الوصف
+  ['palms', 'وادي النخيل', 'زراعية', 'food', '#6f9e4c', 8, 35, 30, 'river', 2, 2101, 'food', 'iron:120, wood:150', 600, 4,
+    'well, well, farm, farm, farm, farmers_house, farmers_house, farmers_house, livestock, herders_house, houses, farm_storage', 'مزارع نخيل على ضفة نهر، تطعم من حولها وتحتاج أدوات الحديد والخشب'],
+  ['hunters', 'مرقب الصيد', 'صيد', 'hunt', '#b0683a', 9, 160, 45, 'forest', 2, 2202, 'wood', 'iron:150, food:200', 500, 5,
+    'well, lumber_camp, sawmill, carpenters_house, carpenters_house, livestock, herders_house, tent, tent, tent, wood_storage', 'صيادون في غابة كثيفة، يبيعون الخشب ويحتاجون الحديد لسهامهم'],
+  ['miners', 'جبل النحاس', 'تعدين', 'stone', '#8a93a0', 10, 95, 70, 'mountain', 3, 2303, 'copper', 'food:300, wood:200', 300, 6,
+    'well, copper_prospector, copper_prospector, stone_prospector, miners_house, miners_house, miners_house, blacksmith, smiths_house, houses, metal_storage', 'مناجم في سفح الجبل، غنية بالنحاس وفقيرة بالغذاء'],
+  ['fortress', 'حصن الثغر', 'عسكرية', 'shield', '#a5483d', 11, 285, 85, 'desert', 3, 2404, 'iron', 'food:350, stone:250', 350, 10,
+    'well, blacksmith, blacksmith, smiths_house, smiths_house, guards_house, soldiers_house, barracks, houses, mosque', 'حصن على طرف الصحراء يصنع السلاح ويحرس الدروب'],
+  ['scholars', 'دار الحكمة', 'معرفة', 'lab', '#5b7fb5', 12, 215, 105, 'mountain', 3, 2505, 'silver', 'stone:350, copper:120', 250, 7,
+    'well, school, mosque, silver_prospector, miners_house, miners_house, houses, houses, village_garden', 'علماء ومدارس خلف الجبال، ومناجم فضة تموّل كتبهم'],
+  ['builders', 'العمران', 'سكانية', 'pop', '#c9a24f', 13, 335, 60, 'river', 4, 2606, 'stone', 'food:450, wood:350', 800, 9,
+    'well, well, houses, houses, houses, houses, stone_prospector, stone_prospector, miners_house, miners_house, market, traders_house, mosque', 'أكثر القرى سكانًا، أهلها بناؤون يقطعون الحجارة'],
+];
+
 /** متانة السور كله: [المستوى، الاسم، المتانة، مستوى الحكم، التكلفة، المدة، الوصف] / The whole wall's strength: [level, name, strength, government level, cost, seconds, description] */
 const SEED_WALL_LEVELS = [
   [1, 'عادي', 100, 1, '', 0, 'السور كما بُني'],
@@ -546,6 +583,12 @@ const SEED_ROWS = {
   }),
   soldierTypes: SEED_SOLDIER_TYPES.map(function (t) {
     return { 'المعرف': t[0], 'الاسم': t[1], 'الرتبة': t[2], 'تكلفة التجنيد': t[3], 'مدة التجنيد بالثواني': t[4], 'الغذاء في الدقيقة': t[5] };
+  }),
+  villages: SEED_VILLAGES.map(function (v) {
+    return {
+      'المعرف': v[0], 'الاسم': v[1], 'التخصص': v[2], 'الأيقونة': v[3], 'اللون': v[4], 'مستوى الاكتشاف': v[5], 'الاتجاه بالدرجات': v[6], 'المسافة بالكيلومتر': v[7],
+      'الفاصل': v[8], 'مستوى التطور': v[9], 'بذرة الأرض': v[10], 'المنتج': v[11], 'الاحتياج': v[12], 'أقصى المعروض': v[13], 'جنود الحماية': v[14], 'المباني': v[15], 'الوصف': v[16],
+    };
   }),
   wallLevels: SEED_WALL_LEVELS.map(function (l) {
     return { 'المستوى': l[0], 'الاسم': l[1], 'المتانة': l[2], 'مستوى الحكم المطلوب': l[3], 'تكلفة الترقية': l[4], 'مدة الترقية بالثواني': l[5], 'الوصف': l[6] };

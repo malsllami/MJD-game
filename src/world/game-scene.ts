@@ -47,6 +47,8 @@ export interface TileDragHandler {
 }
 
 export interface GameScene {
+  /** إيقاف الرسم خلف شاشة كاملة أخرى مثل خريطة العالم / Stop drawing behind another full screen, such as the world map */
+  setPaused(paused: boolean): void;
   readonly engine: Engine;
   readonly scene: Scene;
   readonly camera: StrategyCamera;
@@ -202,10 +204,12 @@ export function createGameScene(canvas: HTMLCanvasElement, world: World, defs: G
     }
   });
 
-  engine.runRenderLoop(() => scene.render());
+  let paused = false;
+  engine.runRenderLoop(() => paused || scene.render());
   window.addEventListener('resize', () => engine.resize());
 
   return {
+    setPaused: (on) => void (paused = on),
     engine,
     scene,
     camera,

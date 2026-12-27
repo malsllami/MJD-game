@@ -27,11 +27,12 @@ export function worldSignature(w: WorldSettings): string {
 export type LoadResult = { kind: 'none' } | { kind: 'loaded'; state: GameState } | { kind: 'world-changed' };
 
 export class SaveService {
-  constructor(private readonly signature: string) {}
+  /** key مفتاح الحفظ (لكل قرية مفتاحها)، وkeep = false زيارة لا تُحفظ / key is the save's slot (each village has its own); keep = false is a visit that is never saved */
+  constructor(private readonly signature: string, private readonly key = SAVE_KEY, private readonly keep = true) {}
 
   load(): LoadResult {
     try {
-      const raw = localStorage.getItem(SAVE_KEY);
+      const raw = localStorage.getItem(this.key);
       if (!raw) return { kind: 'none' };
       const file = JSON.parse(raw) as SaveFile;
       if (file.format !== 3 || !isState(file.state)) return { kind: 'none' };
@@ -45,7 +46,7 @@ export class SaveService {
   /** مسح الحفظ / Delete the save */
   clear(): void {
     try {
-      localStorage.removeItem(SAVE_KEY);
+      localStorage.removeItem(this.key);
     } catch {
       // التخزين محظور: لا يوجد ما يُمسح / Storage blocked: nothing to delete
     }
@@ -53,9 +54,10 @@ export class SaveService {
 
   /** حفظ الحالة؛ يعيد false إن تعذّر التخزين / Save the state; false if storage is unavailable */
   save(state: GameState): boolean {
+    if (!this.keep) return true;
     const file: SaveFile = { format: 3, worldSignature: this.signature, savedAt: Date.now(), state };
     try {
-      localStorage.setItem(SAVE_KEY, JSON.stringify(file));
+      localStorage.setItem(this.key, JSON.stringify(file));
       return true;
     } catch {
       return false;

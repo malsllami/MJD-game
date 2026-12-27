@@ -1,0 +1,77 @@
+/* مسؤولية الملف: تنسيق خريطة العالم ولافتة القرية — الكمبيوتر أولًا، ثم الجوال
+   File responsibility: styles of the world map and the village bar — desktop first, then phones */
+
+.world-map { position: absolute; inset: 0; z-index: 40; background: #12232a; overflow: hidden; }
+.world-map canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; }
+.world-map > .glass { position: absolute; z-index: 2; }
+.world-map .glass { background: var(--glass-solid); }
+.wm-title { top: calc(var(--gap) + var(--safe-t)); right: calc(var(--gap) + var(--safe-r)); display: flex; align-items: center; gap: 8px; padding: 9px 14px; color: var(--gold-soft); font-size: 15px; }
+.world-map .wm-close { top: calc(var(--gap) + var(--safe-t)); left: calc(var(--gap) + var(--safe-l)); width: 42px; height: 42px; }
+.wm-legend { bottom: calc(var(--gap) + var(--safe-b)); left: calc(var(--gap) + var(--safe-l)); display: flex; gap: 14px; padding: 8px 12px; font-size: 12px; }
+.wm-legend span { display: flex; align-items: center; gap: 6px; }
+.wm-legend i { width: 16px; height: 4px; border-radius: 2px; }
+.wm-trips { top: calc(62px + var(--safe-t)); left: calc(var(--gap) + var(--safe-l)); display: grid; gap: 6px; padding: 10px 12px; font-size: 12px; max-width: 260px; }
+.wm-trips span { display: grid; }
+.wm-trips small, .wm-card small { color: var(--ink-soft); font-size: 11px; }
+
+/* ===== أسماء الأقاليم وحلقة الثقة / Region names and the trust ring ===== */
+.wm-labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.wm-label { position: absolute; top: 0; left: 0; display: grid; justify-items: center; gap: 1px; padding: 0; border: 0; background: none; white-space: nowrap; pointer-events: auto; text-shadow: 0 1px 4px #000, 0 0 10px #0b161a; font-size: 13px; }
+.wm-label.city { pointer-events: none; color: var(--gold-soft); font-size: 15px; }
+.wm-label small { font-size: 11px; color: #d5dfda; }
+.wm-label .ring { width: 38px; height: 38px; display: grid; place-items: center; border-radius: 50%; color: #fff; text-shadow: none; font-style: normal;
+  background: radial-gradient(circle closest-side, var(--c) 74%, #0f1c20 75% 80%, transparent 81%), conic-gradient(var(--gold-soft) var(--trust), rgba(255, 255, 255, 0.2) 0); }
+.wm-label.dim .ring { --c: #45565d !important; }
+.wm-label .ring .ico { width: 17px; height: 17px; }
+.wm-label[aria-pressed='true'] .ring { outline: 2px solid #fff; outline-offset: 2px; }
+
+/* ===== بطاقة القرية / The village card ===== */
+.wm-card { top: calc(62px + var(--safe-t)); right: calc(var(--gap) + var(--safe-r)); width: 330px; max-height: calc(100dvh - 76px - var(--safe-t) - var(--safe-b)); display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+.wm-card header { display: flex; justify-content: space-between; align-items: start; gap: 10px; padding: 12px 14px 8px; }
+.wm-card h2 { margin: 0; font-size: 18px; color: var(--gold-soft); }
+.wm-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; padding: 0 14px 10px; display: grid; gap: 10px; align-content: start; font-size: 13px; }
+.wm-body p { margin: 0; line-height: 1.6; }
+.wm-facts { display: grid; }
+.wm-facts > div { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--line-soft); }
+.wm-facts span { color: var(--ink-soft); white-space: nowrap; }
+.wm-facts b { text-align: end; }
+.wm-loyalty { display: grid; grid-template-columns: 1fr auto; gap: 6px; }
+.wm-loyalty i { grid-column: 1 / -1; position: relative; height: 8px; border-radius: 4px; background: linear-gradient(to left, #7cc06a var(--p), var(--chip) 0); }
+/* علامة الولاء المطلوب للانضمام / The mark of the loyalty joining needs */
+.wm-loyalty i::after { content: ''; position: absolute; inset-block: -3px; right: var(--mark); width: 2px; background: var(--gold-soft); }
+.wm-note { padding: 8px 10px; border-radius: 10px; background: rgba(224, 165, 72, 0.14); color: #f0c477; }
+.wm-note.ok { background: rgba(124, 192, 106, 0.14); color: #a8dc99; }
+.wm-card footer { display: grid; gap: 6px; padding: 10px 14px 14px; border-top: 1px solid var(--line-soft); }
+.wm-btn, .wm-trade button { min-height: 40px; padding: 7px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--chip); font-weight: 700; font-size: 13px; }
+.wm-btn { display: grid; justify-items: center; gap: 1px; }
+.wm-btn.gold, .wm-trade button.gold, .wm-trade [aria-pressed='true'] { background: var(--gold); border-color: var(--gold); color: var(--gold-ink); }
+.wm-btn.gold small { color: inherit; }
+.wm-btn:disabled { opacity: 0.55; cursor: default; }
+.wm-trade { display: grid; gap: 8px; padding: 10px; border-radius: 12px; background: var(--chip); }
+.wm-trade nav { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.wm-res { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.wm-send { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px; }
+/* 16 بكسل حتى لا يكبّر الآيفون الصفحة عند الكتابة / 16px so the iPhone does not zoom while typing */
+.wm-send input { min-width: 0; padding: 7px 12px; border: 1px solid var(--line); border-radius: 10px; background: #0b161a; color: var(--ink); font: 700 16px var(--body); }
+.wm-quote { color: var(--gold-soft); min-height: 1.6em; }
+
+/* ===== داخل القرية / Inside a village ===== */
+.village-bar { position: absolute; top: calc(72px + var(--safe-t)); left: 50%; transform: translateX(-50%); z-index: 3; display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 14px; padding-inline: 14px 8px; white-space: nowrap; font-size: 14px; }
+.village-bar b { color: var(--gold-soft); }
+.village-bar small { color: var(--ink-soft); }
+.village-bar .text-btn { display: flex; align-items: center; gap: 6px; }
+.in-village [data-action='new-nation'], .in-village .world-btn { display: none !important; }
+.visiting .buildbar, .visiting [data-action='bulldoze'], .visiting .res, .visiting .res-more { display: none !important; }
+
+@media (max-width: 899px), (pointer: coarse) and (orientation: portrait), (pointer: coarse) and (max-height: 500px) {
+  .village-bar { top: calc(var(--top, 60px) + var(--gap)); font-size: 13px; }
+  .wm-legend { font-size: 11px; gap: 10px; padding: 6px 10px; }
+  .wm-trips { max-width: 190px; max-height: 34dvh; overflow-y: auto; }
+}
+@media (max-width: 899px) and (orientation: portrait) {
+  /* بالطول تصير البطاقة لوحًا سفليًا وتبقى الخريطة فوقها / Upright, the card becomes a bottom sheet with the map above it */
+  .wm-card { top: auto; bottom: 0; left: 0; right: 0; width: auto; max-height: 56dvh; border-radius: 18px 18px 0 0; padding-bottom: var(--safe-b); }
+  .wm-card footer { grid-auto-flow: column; grid-auto-columns: 1fr; padding: 8px 10px; }
+  .wm-btn { padding: 6px 4px; font-size: 12px; align-content: center; }
+  .wm-btn small { font-size: 10px; text-align: center; }
+}

@@ -43,6 +43,9 @@ export const ICON_SPRITE = `
   <symbol id="i-tasks" viewBox="0 0 16 16"><path fill="currentColor" d="M6 2h9v2H6zm0 5h9v2H6zm0 5h9v2H6zM1 2.5l1 1 2-2 .8.8L2 5.1.2 3.3zm0 5l1 1 2-2 .8.8L2 10.1.2 8.3zM1 12h3v3H1z"/></symbol>
   <symbol id="i-bell" viewBox="0 0 16 16"><path fill="currentColor" d="M8 1a4 4 0 0 1 4 4v4l2 3H2l2-3V5a4 4 0 0 1 4-4zM6 13h4a2 2 0 0 1-4 0z"/></symbol>
   <symbol id="i-chart" viewBox="0 0 16 16"><path fill="currentColor" d="M1 14h14v1.5H1zM2 8h3v5H2zm4.5-5h3v10h-3zM11 6h3v7h-3z"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.6" fill="none" stroke="currentColor" stroke-width="1.5"/><path fill="none" stroke="currentColor" stroke-width="1.3" d="M1.5 8h13M8 1.4c4 4 4 9.2 0 13.200M8 1.400c-4 4-4 9.2 0 13.2"/></symbol>
+  <symbol id="i-close" viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 4l8 8M12 4l-8 8"/></symbol>
+  <symbol id="i-hunt" viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" d="M4 1.500c7 2 9 6 9.5 10.500M4 1.500l9.5 10.500M2 14L11 5M11 5H7.800M11 5v3.2"/></symbol>
   <symbol id="i-panel" viewBox="0 0 16 16"><path fill="currentColor" d="M1 2h14v12H1zm2 2v8h6V4z"/></symbol>
 </svg>`;
 

@@ -40,6 +40,7 @@ export class ToolDrawer {
     private readonly onMap: (expanded: boolean) => void,
   ) {
     nav.innerHTML = TOOLS.map((t) => `<button type="button" data-tool="${t.id}" aria-pressed="false">${icon(t.icon)}<span>${esc(t.name)}</span><i data-badge hidden></i></button>`).join('')
+      + `<button type="button" class="world-btn" data-action="world" aria-label="خريطة العالم" title="خريطة العالم">${icon('globe')}<span>العالم</span></button>`
       // لوحتا الوزارات و«المزيد» على الجوال أيقونتان في العمود نفسه / On phones the ministries and "more" panels are two icons in the same column
       + `<button type="button" class="phone-only" data-action="dock" data-panel="ministries-open" aria-pressed="false" aria-label="الوزارات" title="الوزارات">${icon('panel')}</button>
         <button type="button" class="phone-only" data-action="dock" data-panel="more-open" aria-pressed="false" aria-label="المزيد" title="المزيد">${icon('more')}</button>`;
