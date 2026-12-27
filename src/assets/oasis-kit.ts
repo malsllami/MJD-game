@@ -275,6 +275,17 @@ function looks(manner: Manner, grown = manner === 'najdi'): LookSet {
       panes: [windowPane(0, 4.6, 0.72, 0, 0.5)],
       detail: [...banner(-2.9, 1.9, 5), ...weaponRack(2.6, 2.4), jar(-2.4, 2.8, 0.8), crate(3.1, 0.6, 0.7), boulder(3.3, -2.8, 0.6), boulder(-3.2, -2.6, 0.5)],
     })],
+    // مخيم الصيد: ظلتان من سعف حول موقد، ومنشر جلود وهدف تدريب / The hunting camp: two palm shelters round a hearth, a hide-drying rail and a practice target
+    'hunting-camp': [building(n('hunting-camp'), {
+      base: [{ kind: 'block', x: 0, y: 0, z: 0, w: 1.3, h: 0.16, d: 1.3, round: 0.5, color: ROCK }],
+      walls: [],
+      detail: [
+        ...shelter(-2.2, -1.7, 3.2, 2.6, 2.4), ...shelter(2.3, -1.9, 2.8, 2.4, 2.3), ...rug(-2.2, -1.6, 2.2, 1.2),
+        pole(-3.2, 2.4, 1.7), pole(-0.9, 2.4, 1.7), { kind: 'block', x: -2.05, y: 1.62, z: 2.4, w: 2.5, h: 0.09, d: 0.09, color: WOOD_DARK, surface: 'wood' },
+        ...[-2.7, -2, -1.35].map((x, i): Shape => ({ kind: 'block', x, y: 0.75, z: 2.4, w: 0.5, h: 0.85, d: 0.06, color: [WOOD, MUD_PALE, WOOD_DARK][i] })),
+        ...target(2.6, 2.3), ...weaponRack(2.3, 0.3), jar(0.6, -2.6, 0.8), crate(3.4, 0.9, 0.7), boulder(-0.6, 0.7, 0.35), boulder(0.7, 0.5, 0.3),
+      ],
+    })],
     // المدرسة: فصلان متقابلان حول فناء بظلة، ومجلس حصير وألواح خشبية / The school: two facing classrooms around a shaded yard, with mats and wooden boards
     school: [building(n('school'), {
       base: [...lowWall(manner, -2.7, 3.8, 2.2, true, 1.1), ...lowWall(manner, 2.7, 3.8, 2.2, true, 1.1)],

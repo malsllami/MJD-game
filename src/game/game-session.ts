@@ -11,10 +11,13 @@ import { checkClearing, startClearing } from '../core/frontier';
 import { checkTrade, trade, type Side } from '../core/market';
 import { openOutskirts } from '../core/outskirts';
 import { checkBuildingUpgrade, checkUpgrade, upgradeBuilding, upgradeGovernment } from '../core/progression';
-import type { BuildingDef, Deposit, GameDefinitions, GameState, Tile, Village, VillageMeasure, World } from '../core/types';
+import type { BuildingDef, Deposit, GameDefinitions, GameState, Hunt, Incident, RaidPlan, RaidRule, Tile, Village, VillageMeasure, World } from '../core/types';
 import { checkRecruit, recruit } from '../core/army';
 import { advanceRealm, checkDeal, checkJoin, checkScout, sendDeal, sendGuards, sendScout, type Deal, type RealmEvent } from '../core/caravans';
 import { realmOf, villageById } from '../core/realm';
+import { advanceHunts, checkHunt, sendHunt } from '../core/hunting';
+import { advanceRaids, buildPost, checkPlan, checkPost, choosePlan, raidsOf } from '../core/raids';
+import { animalById } from '../core/wildlife';
 import { checkVolunteer, withVolunteers } from '../core/civil-guard';
 import { postingOf, postsIn } from '../core/garrison';
 import { checkTraining, releaseTrained, startTraining } from '../core/training';
@@ -32,6 +35,9 @@ import type { SaveService } from '../services/save-service';
 
 /** كيف بدأت الجلسة / How the session started */
 export type SessionStart = { kind: 'new' } | { kind: 'resumed'; resume: Resume };
+
+/** خبر يُروى للاعب / A piece of news told to the player */
+export type GameNews = RealmEvent | { kind: 'raid'; incident: Incident } | { kind: 'hunt'; hunt: Hunt };
 
 export class GameSession {
   private constructor(
@@ -52,7 +58,9 @@ export class GameSession {
     const opened = openOutskirts(spaceOldWall(saved, defs), defs, world, now, uid);
     const ready = opened.outskirts && !saved.outskirts ? waterTheHomes(opened, defs, now, uid) : opened;
     const resume = resumeAfterAbsence(ready, defs, world, now);
-    return new GameSession(defs, world, saves, resume.state, { kind: 'resumed', resume });
+    const session = new GameSession(defs, world, saves, resume.state, { kind: 'resumed', resume });
+    session.moved = Math.min(saved.lastTick, now);
+    return session;
   }
 
   /** دولة جديدة في الموقع المختار / New nation at the chosen site */
@@ -72,16 +80,25 @@ export class GameSession {
   /** حساب الزمن حتى الآن / Advance time up to now */
   tick(now: number): void {
     this.current = advance(this.current, this.defs, this.world, now);
-    if (!this.current.realm) return;
-    const { state, events } = advanceRealm(this.current, this.defs, now);
-    this.current = state;
-    this.events.push(...events);
-    if (events.length) this.persist();
+    const since = this.moved || now;
+    this.moved = now;
+    // الاعتداء قبل وصول القوافل، فالكمين يصيب ما كان في الطريق / Raids come before caravans arrive, so an ambush hits what was still on the road
+    const raids = advanceRaids(this.current, this.defs, now);
+    const realm = advanceRealm(raids.state, this.defs, now);
+    const hunts = advanceHunts(realm.state, this.defs, since, now);
+    this.current = hunts.state;
+    const news: GameNews[] = [
+      ...raids.incidents.map((incident) => ({ kind: 'raid' as const, incident })), ...realm.events, ...hunts.back.map((hunt) => ({ kind: 'hunt' as const, hunt })),
+    ];
+    this.events.push(...news);
+    if (news.length) this.persist();
   }
 
-  private readonly events: RealmEvent[] = [];
+  /** آخر وقت حُسب في هذه الجلسة، ويبدأ من آخر حفظ / The last time worked out in this session, starting from the last save */
+  private moved = 0;
+  private readonly events: GameNews[] = [];
   /** ما حدث على طرق القرى منذ آخر سؤال / What happened on the villages' roads since last asked */
-  takeEvents(): RealmEvent[] {
+  takeEvents(): GameNews[] {
     return this.events.splice(0);
   }
 
@@ -104,8 +121,43 @@ export class GameSession {
   }
 
   /** إرسال قافلة بيع أو شراء أو هدية / Send a caravan that sells, buys or gives */
-  deal(id: string, deal: Deal, resource: string, amount: number, now: number): Check {
-    return this.order(id, now, (v) => checkDeal(this.defs, this.current, v, deal, resource, amount), (v) => sendDeal(this.current, this.defs, v, deal, resource, amount, now, crypto.randomUUID()));
+  deal(id: string, deal: Deal, resource: string, amount: number, escort: number, now: number): Check {
+    return this.order(id, now, (v) => checkDeal(this.defs, this.current, v, deal, resource, amount, escort), (v) => sendDeal(this.current, this.defs, v, deal, resource, amount, now, crypto.randomUUID(), escort));
+  }
+
+  /** نقطة حراسة على طريق قرية / A guard post on a village's road */
+  guardRoad(id: string, now: number): Check {
+    return this.order(id, now, () => checkPost(this.current, this.defs, id), () => buildPost(this.current, this.defs, id));
+  }
+
+  /** رحلة صيد خاصة / A special hunting trip */
+  hunt(id: string, now: number): Check {
+    this.tick(now);
+    const kind = animalById(this.defs, id);
+    if (!kind) return { ok: false, reason: 'الصيد غير معروف' };
+    const check = checkHunt(this.current, this.defs, kind, now);
+    if (check.ok) {
+      this.current = sendHunt(this.current, this.defs, kind, now, crypto.randomUUID());
+      this.persist();
+    }
+    return check;
+  }
+
+  /** خطة مواجهة العصابة / The plan against the band */
+  planRaid(plan: RaidPlan, now: number): Check {
+    this.tick(now);
+    const check = checkPlan(this.current, this.defs, plan);
+    if (check.ok) {
+      this.current = choosePlan(this.current, this.defs, plan, now);
+      this.persist();
+    }
+    return check;
+  }
+
+  /** قاعدة الرد على الاعتداء الصغير / The rule for answering small raids */
+  setRaidRule(rule: RaidRule): void {
+    this.current = { ...this.current, raids: { ...raidsOf(this.current), rule } };
+    this.persist();
   }
 
   /** قبول انضمام قرية: تنطلق حاميتها إليها / Accept a village joining: its garrison sets out */

@@ -30,7 +30,7 @@ export interface WorldView {
 }
 
 /** لون الطريق حسب حالته / The road's colour by its state */
-export const ROUTE_COLORS: Record<RouteState, string> = { active: '#7cc06a', scouting: '#e0a548', unknown: '#6d7f86' };
+export const ROUTE_COLORS: Record<RouteState, string> = { active: '#7cc06a', scouting: '#e0a548', danger: '#d0584a', unknown: '#6d7f86' };
 
 const TAU = Math.PI * 2;
 const CITY_HALF = 4.6;

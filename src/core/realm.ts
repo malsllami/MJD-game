@@ -14,7 +14,7 @@ const LOWEST_LOYALTY = 20;
 const ACTIVE_HOURS = 1;
 
 export type Trust = 'none' | 'low' | 'medium' | 'high';
-export type RouteState = 'unknown' | 'scouting' | 'active';
+export type RouteState = 'unknown' | 'scouting' | 'active' | 'danger';
 
 export const EMPTY_REALM: Realm = { villages: {}, trips: [], tick: 0 };
 export const realmOf = (state: GameState): Realm => state.realm ?? EMPTY_REALM;

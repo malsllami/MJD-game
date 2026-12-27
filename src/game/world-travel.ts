@@ -1,7 +1,6 @@
 // مسؤولية الملف: السفر بين المدينة وقراها — فتح خريطة العالم وإيقاف مشهد المدينة خلفها، ودخول القرى والعودة، ورواية ما يحدث على الطرق
 // File responsibility: travelling between the city and its villages — opening the world map while the city's scene pauses behind it, entering villages and returning, and telling what happens on the roads
 
-import type { RealmEvent } from '../core/caravans';
 import type { GameDefinitions, Village } from '../core/types';
 import { measureVillage } from '../core/village-city';
 import { goTo, saveMapView, saveMeasure, takeMapView } from '../services/village-store';
@@ -11,7 +10,8 @@ import { WorldMap } from '../ui/world-map';
 import { formatNumber } from '../utils/format';
 import { esc } from '../utils/html';
 import type { GameScene } from '../world/game-scene';
-import type { GameSession } from './game-session';
+import { huntText, incidentText } from '../ui/raid-text';
+import type { GameNews, GameSession } from './game-session';
 
 /** ما بين خبر وآخر، بالملي ثانية / The time between one piece of news and the next, in ms */
 const NEWS_MS = 4000;
@@ -44,7 +44,8 @@ export function mountTravel(root: HTMLElement, defs: GameDefinitions, game: Game
   root.append(el);
   const map = new WorldMap(el, () => ({ defs, state: session.state, now: Date.now() }), {
     scout: (id) => session.scout(id, Date.now()),
-    deal: (id, deal, resource, amount) => session.deal(id, deal, resource, amount, Date.now()),
+    deal: (id, deal, resource, amount, escort) => session.deal(id, deal, resource, amount, escort, Date.now()),
+    guardRoad: (id) => session.guardRoad(id, Date.now()),
     join: (id) => session.join(id, Date.now()),
     enter: (id, view) => {
       session.tick(Date.now());
@@ -60,7 +61,7 @@ export function mountTravel(root: HTMLElement, defs: GameDefinitions, game: Game
   };
   root.addEventListener('click', (e) => (e.target as HTMLElement).closest('[data-action="world"]') && !map.isOpen && open(null));
   // الأخبار تُروى واحدًا بعد آخر، وتنتظر رفع غطاء البداية / News is told one after another, and waits for the start cover to lift
-  const news: RealmEvent[] = [];
+  const news: GameNews[] = [];
   let next = Infinity;
   const nameOf = (id: string) => defs.villages.find((v) => v.id === id)?.name ?? '';
   return {
@@ -70,7 +71,7 @@ export function mountTravel(root: HTMLElement, defs: GameDefinitions, game: Game
       if (!news.length || now < next) return;
       next = now + NEWS_MS;
       const event = news.shift()!;
-      toast.show(story(event, nameOf(event.village), defs), 6000);
+      toast.show(event.kind === 'raid' ? incidentText(defs, event.incident) : event.kind === 'hunt' ? huntText(defs, event.hunt) : story(event, nameOf(event.village), defs), 6000);
     },
     save: () => {},
     arrive: () => {
@@ -81,7 +82,7 @@ export function mountTravel(root: HTMLElement, defs: GameDefinitions, game: Game
   };
 }
 
-function story(event: RealmEvent, name: string, defs: GameDefinitions): string {
+function story(event: Exclude<GameNews, { kind: 'raid' | 'hunt' }>, name: string, defs: GameDefinitions): string {
   if (event.kind === 'found') return `عاد المستكشفون بخبر «${name}». افتح خريطة العالم لتراها`;
   if (event.kind === 'scouted') return `عاد المستكشفون بأخبار جديدة عن ${name}`;
   if (event.kind === 'joined') return `وصلت الحامية، وانضمت ${name} إلى المملكة! يمكنك الآن البناء فيها`;

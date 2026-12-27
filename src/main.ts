@@ -5,6 +5,7 @@ import '@fontsource/ibm-plex-sans-arabic/400.css';
 import '@fontsource/ibm-plex-sans-arabic/700.css';
 import './styles/main.css';
 import './styles/world-map.css';
+import './styles/raid-alert.css';
 
 import { APP_CONFIG } from './config/app.config';
 import { suggestStartSites } from './core/start-sites';

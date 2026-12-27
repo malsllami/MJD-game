@@ -110,6 +110,23 @@ export interface WorldSettings {
   tributeMinutes: number;
   villageHallName: string;
   villageMaxLevel: number;
+  /** الصيد: مبنى المخيم ومستوى فتحه، وأقل ما يبقى من القطيع بالنسبة المئوية / Hunting: the camp's building and unlock level, and the least of a herd that remains, in percent */
+  huntingCamp: string;
+  huntingLevel: number;
+  herdFloorPercent: number;
+  /** الاعتداءات: مهلة العصابة، وحد خسارة الاعتداء من المخزون، والفدية، وأكثر ما يقع في الغياب / Raids: a band's notice, one raid's loss limit of the stock, the ransom, and the most that happen while away */
+  raidWarningSeconds: number;
+  raidMaxLossPercent: number;
+  ransomPercent: number;
+  awayRaidsMax: number;
+  /** حماية الطرق: أكثر المرافقين لقافلة، وتكلفة نقطة الحراسة وجنودها / Road protection: a caravan's most escorts, and a guard post's cost and soldiers */
+  maxEscort: number;
+  roadPostCost: Record<string, number>;
+  roadPostSoldiers: number;
+  /** المستشفى: مبناه وأسرّته لكل مستوى، ومدة علاج المصاب بالدقائق / The hospital: its building, beds per level, and a wounded soldier's healing time in minutes */
+  hospitalBuilding: string;
+  hospitalBeds: number;
+  healMinutes: number;
   /** مستوى الحكم الذي تُفتح عنده بوابة رئيسية لكل جهة بعد الأولى / The government level that opens a main gate on each side after the first */
   moreGatesLevel: number;
   /** أقل فرق بالمربعات بين المركز ووسط المدينة يستحق اقتراح نقله / The least distance in tiles between the centre and the city's middle worth suggesting a move */
@@ -375,6 +392,85 @@ export interface SoldierType {
   foodPerMinute: number;
 }
 
+/** نوع من الحيوانات البرية: صيد يومي، أو رحلة خاصة، أو خطر / A kind of wild animal: everyday game, a special trip, or a danger */
+export interface AnimalKind {
+  id: string;
+  name: string;
+  role: 'daily' | 'trip' | 'danger';
+  /** مستوى الحكم الذي تُفتح عنده رحلته / The government level that opens its trip */
+  governmentLevel: number;
+  max: number;
+  /** نسبة تكاثره في الساعة / Its breeding per hour, in percent */
+  regrowPercent: number;
+  /** ما يعطيه الرأس / What one head gives */
+  food: number;
+  gold: number;
+  perTrip: number;
+  tripMinutes: number;
+  cost: Record<string, number>;
+  /** احتمال العودة بنصف الصيد / The chance of returning with half the catch */
+  riskPercent: number;
+  description: string;
+}
+
+/** رحلة صيد جارية / A running hunting trip */
+export interface Hunt {
+  id: string;
+  kind: string;
+  departs: number;
+  returns: number;
+  heads: number;
+  goods: Record<string, number>;
+  unlucky: boolean;
+}
+
+export interface Wild {
+  herds: Record<string, number>;
+  hunts: Hunt[];
+}
+
+/** نوع من الاعتداءات / A kind of raid */
+export interface ThreatKind {
+  id: string;
+  name: string;
+  role: 'signs' | 'wolves' | 'theft' | 'ambush' | 'band';
+  governmentLevel: number;
+  everyMinutes: number;
+  strength: number;
+  /** زيادة القوة مع كل مستوى حكم / Added strength per government level */
+  growthPercent: number;
+  lossPercent: number;
+  woundPercent: number;
+  /** الكبير لا يقع إلا واللاعب داخل اللعبة / A large one only happens while the player is in the game */
+  large: boolean;
+  description: string;
+}
+
+/** قاعدة اللاعب للاعتداء الصغير: يلزم الحراس مواضعهم أو يطاردون / The player's rule for small raids: guards hold their posts or pursue */
+export type RaidRule = 'hold' | 'pursue';
+/** خطة مواجهة العصابة: من فوق السور، أو الخروج إليهم، أو فدية / The plan against a band: from the wall, going out to them, or a ransom */
+export type RaidPlan = 'wall' | 'sally' | 'ransom';
+
+/** اعتداء وقع / A raid that happened */
+export interface Incident {
+  kind: string;
+  at: number;
+  won: boolean;
+  lost: Record<string, number>;
+  hurt: number;
+  village?: string;
+  ransom?: boolean;
+}
+
+export interface Raids {
+  tick: number;
+  /** موعد التالي من كل نوع / When the next of each kind comes */
+  next: Record<string, number>;
+  rule: RaidRule;
+  band?: { kind: string; lands: number; plan?: RaidPlan };
+  log: Incident[];
+}
+
 /** مستوى متانة السور كله / A strength level of the whole wall */
 export interface WallLevel {
   level: number;
@@ -446,6 +542,9 @@ export interface GameDefinitions {
   soldierTypes: SoldierType[];
   /** مستويات متانة السور تصاعديًا؛ فارغة = بلا ترقية / The wall's strength levels, ascending; empty = no upgrade */
   wallLevels: WallLevel[];
+  /** الحيوانات البرية والاعتداءات؛ فارغة = بلا صيد ولا تهديد / Wild animals and raids; empty = no hunting, no threats */
+  animals: AnimalKind[];
+  threats: ThreatKind[];
   /** القرى البعيدة؛ فارغة = بلا خريطة عالم / The far villages; empty = no world map */
   villages: Village[];
 }
@@ -529,6 +628,8 @@ export interface VillageRecord {
   /** وقت انضمامها، والحامية التي تحرسها / When it joined, and the soldiers guarding it */
   joinedAt?: number;
   guards?: Record<string, number>;
+  /** على طريقها نقطة حراسة / A guard post stands on its road */
+  post?: boolean;
   /** نصيب المملكة المتجمع في القرية، وآخر قافلة حملته / The kingdom's share gathered there, and the last caravan that took it */
   pending?: Record<string, number>;
   tributeAt?: number;
@@ -559,6 +660,8 @@ export interface Trip {
   /** ما تعود به / What it brings back */
   back?: Record<string, number>;
   reached?: boolean;
+  /** الجنود المرافقون / The escorting soldiers */
+  escort?: number;
 }
 
 /** علاقات المملكة خارج المدينة / The kingdom's affairs beyond the city */
@@ -611,6 +714,11 @@ export interface GameState {
   army?: Record<string, number>;
   recruits?: { type: string; completesAt: number }[];
   hungryMinutes?: number;
+  /** المصابون وما بقي لعلاج كل منهم بالملي ثانية (يغيب بلا مصابين) / The wounded, each with the healing left in ms (absent without any) */
+  wounded?: { type: string; left: number }[];
+  /** القطعان ورحلات الصيد، والاعتداءات (تغيب قبل مستواها) / Herds and hunting trips, and raids (absent before their level) */
+  wild?: Wild;
+  raids?: Raids;
   /** متانة السور كله: المستوى الذي بلغه أو يُرقّى إليه؛ غيابه يعني الأول / The whole wall's strength: the level reached or under way; absent means the first */
   wallStrength?: { level: number; startedAt: number; completesAt: number };
   /** متطوعو الحراسة المدنية من العمال (يغيب بلا متطوعين) / The civil guard's volunteers among the labourers (absent without any) */

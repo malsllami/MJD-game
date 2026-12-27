@@ -77,6 +77,7 @@ import { wallWorks } from '../core/wall-works';
 import { saveSceneTime } from '../services/scene-time-store';
 import { clearVillages } from '../services/village-store';
 import type { GameSession } from './game-session';
+import { RaidAlert } from '../ui/raid-alert';
 import { mountTravel, type Place } from './world-travel';
 
 const TICK_MS = 250;
@@ -287,6 +288,15 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
         if (result.ok) refresh(true);
         return result;
       },
+      hunt: (id) => {
+        const result = session.hunt(id, Date.now());
+        if (result.ok) refresh(true);
+        return result;
+      },
+      raidRule: (rule) => {
+        session.setRaidRule(rule);
+        refresh(true);
+      },
       strengthen: () => {
         const result = session.strengthen(Date.now());
         if (result.ok) refresh(true);
@@ -352,6 +362,11 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
   );
 
   const travel = mountTravel(root, defs, game, session, toast, place);
+  const raidAlert = new RaidAlert(root.appendChild(document.createElement('div')), () => ({ defs, state: session.state, now: Date.now() }), (plan) => {
+    const result = session.planRaid(plan, Date.now());
+    if (result.ok) refresh(true);
+    return result;
+  });
   /** زيارة قرية لم تنضم: مشاهدة بلا أوامر / Visiting a village that has not joined: looking, with no orders */
   const visiting = !!place && !place.joined;
 
@@ -1355,6 +1370,7 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     const now = Date.now();
     session.tick(now);
     travel.tell();
+    raidAlert.refresh();
     const state = session.state;
     followCentre();
     // الأرض تُسوّى تحت المباني، والطبيعة تُزال منها ومن جوانب الطرق / Level under buildings; clear nature there and beside roads

@@ -16,6 +16,8 @@ import { reservoirWater, waterResource } from './reservoirs';
 import { isWallRoad } from './wall-road';
 import { factorsOf, governmentLevelOf, housingAt } from './levels';
 import { balance, hasCentralStore, isCentralStore, subCapacities, tiersOf, type Tiers } from './central-store';
+import { ageHerds, campYield } from './wildlife';
+import { heal } from './wounded';
 import { armyFood, armySize, feedArmy, FOOD, settleRecruits, soldierBeds, type Army } from './army';
 import { onDuty, volunteers } from './civil-guard';
 import { settleTraining, trainedPool } from './training';
@@ -210,6 +212,8 @@ export function knownDeposits(world: World, state: GameState): Deposit[] {
 export function richnessOf(state: GameState, placed: PlacedBuilding, def: BuildingDef | undefined, defs: GameDefinitions): number {
   // منشأة المكمن تأخذ غنى مكمنها، والمزرعة والحظيرة غنى الأرض الخصبة تحتها، وعلى أرض غير خصبة نسبة الإعداد
   // A deposit facility takes its deposit's richness; a farm or barn the fertile land's under it, and the set share on non-fertile land
+  // مخيم الصيد بقدر وفرة القطعان / The hunting camp by the herds' abundance
+  if (def && def.id === defs.world.huntingCamp) return campYield(state.wild, defs);
   const farming = !def?.requiresDeposit && def?.zone === 'agricultural';
   const resource = def?.requiresDeposit ?? (farming ? 'food' : null);
   if (!resource) return 1;
@@ -771,6 +775,18 @@ export function hasBarracks(state: GameState, defs: GameDefinitions, now: number
   return !!defs.world.barracksBuilding && state.buildings.some((b) => b.buildingId === defs.world.barracksBuilding && running(b));
 }
 
+/** المستشفى العامل: أسرّته بقدر مستواه / Running hospitals: their beds by level */
+export function hospitalBedsNow(state: GameState, defs: GameDefinitions, now: number): number {
+  const running = runner(state, defs, now);
+  return state.buildings.reduce((n, b) => n + (b.buildingId === defs.world.hospitalBuilding && running(b) ? defs.world.hospitalBeds * (b.level ?? 1) : 0), 0);
+}
+
+/** مخيمات الصيد العاملة / Running hunting camps */
+export function huntingCamps(state: GameState, defs: GameDefinitions, now: number): number {
+  const running = runner(state, defs, now);
+  return state.buildings.filter((b) => b.buildingId === defs.world.huntingCamp && running(b)).length;
+}
+
 /** هل في الدولة مدرسة عاملة؟ / Does the nation have a running school? */
 export function hasSchool(state: GameState, defs: GameDefinitions, now: number): boolean {
   const running = runner(state, defs, now);
@@ -920,7 +936,9 @@ export function advance(state: GameState, defs: GameDefinitions, world: World, n
   const central = hasCentralStore(state, defs);
   let held = state.central ?? {};
   // بلا جيش تبقى حقوله غائبة / Without an army its fields stay absent
-  let forces: Army = { ...(state.army && { army: state.army }), ...(state.recruits && { recruits: state.recruits }), ...(state.hungryMinutes !== undefined && { hungryMinutes: state.hungryMinutes }) };
+  let forces: Army = { ...(state.army && { army: state.army }), ...(state.recruits && { recruits: state.recruits }), ...(state.hungryMinutes !== undefined && { hungryMinutes: state.hungryMinutes }), ...(state.wounded && { wounded: state.wounded }) };
+  const beds = state.wounded?.length ? hospitalBedsNow(state, defs, now) : 0;
+  let wild = state.wild;
 
   for (let from = state.lastTick; from < now; from += STEP_MS) {
     const to = Math.min(now, from + STEP_MS);
@@ -934,19 +952,23 @@ export function advance(state: GameState, defs: GameDefinitions, world: World, n
     const wet = canalNetwork(current, defs, to).edges;
     const crew = staffing(buildings, byId, active, (b) => factor(b).population, (pool) => trainedPool(pool, state, defs.world.publicTrade, to));
     const caps = capacities(defs, buildings, byId, active, (b) => factor(b).production);
+    let game = 0;
     for (const placed of buildings) {
       const def = byId.get(placed.buildingId);
       const start = Math.max(from, placed.completesAt);
       if (!def || start >= to || !active(placed)) continue;
       // الإنتاج والاستهلاك بقدر العمال المتوفرين ومستوى المبنى / Output and input scale with the available workers and the building's level
-      const minutes = ((to - start) / MINUTE_MS) * (crew.get(placed.uid)?.efficiency ?? 1) * factor(placed).production * richnessOf(state, placed, def, defs) * irrigationFactor(defs, placed, def, wet);
+      const minutes = ((to - start) / MINUTE_MS) * (crew.get(placed.uid)?.efficiency ?? 1) * factor(placed).production * richnessOf({ ...state, wild }, placed, def, defs) * irrigationFactor(defs, placed, def, wet);
+      if (def.id === defs.world.huntingCamp) game += (def.production[FOOD] ?? 0) * minutes;
       for (const [id, n] of Object.entries(def.production)) resources[id] = addCapped(resources[id] ?? 0, n * minutes, caps[id] ?? Infinity);
       for (const [id, n] of Object.entries(def.consumption)) resources[id] = Math.max(0, (resources[id] ?? 0) - n * minutes);
     }
     // المسطحات الموصولة تزيد الماء بقدر مساحتها / Joined water bodies add water by their size
     if (water) resources[water] = addCapped(resources[water] ?? 0, reservoirWater(current, defs, to) * ((to - from) / MINUTE_MS), caps[water] ?? Infinity);
     // الجيش يأكل من المخزون، ومن اكتمل تجنيده ينضم / The army eats from the stock, and finished recruits join
-    forces = settleRecruits(feedArmy(forces, defs, resources, to - from), to);
+    forces = heal(settleRecruits(feedArmy(forces, defs, resources, to - from), to), beds, to - from);
+    // القطعان تتجدد وتقل بقدر الصيد / The herds regrow and thin out by the hunting
+    if (defs.animals.length) wild = ageHerds(wild, defs, (to - from) / MINUTE_MS, game);
     // الفائض إلى المخزن المركزي، ومنه تُزوَّد الفرعية عند النقص / The surplus goes to the central store, which refills the sub-stores when short
     if (central) held = balance(resources, held, caps, subCapacities(defs, buildings, byId, active, to), defs.world.centralRefillPercent);
     // السكان يتجهون نحو سعة المساكن العاملة / Residents move toward the capacity of operating homes
@@ -957,7 +979,7 @@ export function advance(state: GameState, defs: GameDefinitions, world: World, n
   const population = buildings.reduce((sum, b) => sum + (b.residents ?? 0), armySize(forces));
   // قطع الغابة المكتمل ينضم للدولة / Completed forest clearings join the nation
   const { central: _held, ...rest } = state;
-  return withPonds(settleClearings({ ...settleTraining(rest, now), ...forces, ...(central ? { central: held } : {}), buildings, resources, population, lastTick: now }, defs, world, now), world);
+  return withPonds(settleClearings({ ...settleTraining(rest, now), ...forces, ...(wild && { wild }), ...(central ? { central: held } : {}), buildings, resources, population, lastTick: now }, defs, world, now), world);
 }
 
 /** برك العالم التي صارت داخل الدولة / The world's ponds now inside the nation */

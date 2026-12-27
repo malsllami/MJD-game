@@ -1,0 +1,21 @@
+/* مسؤولية الملف: تنسيق تنبيه العصابة / File responsibility: styles of the approaching band's alert */
+.raid-alert { position: absolute; top: calc(72px + var(--safe-t)); left: 50%; transform: translateX(-50%); z-index: 45; width: min(440px, calc(100vw - 130px)); padding: 6px; background: var(--glass-solid); border-color: #d0584a; font-size: 13px; }
+.raid-alert .ra-head { width: 100%; min-height: 40px; display: flex; align-items: center; gap: 8px; padding: 6px 10px; border: 0; border-radius: 10px; background: rgba(208, 88, 74, 0.2); color: #ffb9ae; }
+.raid-alert .ra-head small { margin-inline-start: auto; color: var(--ink-soft); }
+.raid-alert .ico { width: 18px; height: 18px; }
+.raid-alert p { margin: 8px 6px; line-height: 1.6; }
+.raid-alert .warn { color: #f0c477; }
+.ra-plans { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.ra-plans button { display: grid; gap: 2px; align-content: center; justify-items: center; min-height: 56px; padding: 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--chip); text-align: center; }
+.ra-plans small { font-size: 11px; color: var(--ink-soft); }
+.ra-plans [aria-pressed='true'] { background: var(--gold); border-color: var(--gold); color: var(--gold-ink); }
+.ra-plans [aria-pressed='true'] small { color: inherit; }
+.ra-plans button:disabled { opacity: 0.5; }
+@media (max-width: 899px), (pointer: coarse) and (orientation: portrait), (pointer: coarse) and (max-height: 500px) {
+  .raid-alert { top: calc(var(--top, 60px) + var(--gap)); left: calc((100% - 62px) / 2); width: min(440px, calc(100vw - 82px)); }
+  .raid-alert b { font-size: 12px; }
+}
+@media (max-width: 899px) and (orientation: portrait) {
+  .ra-plans { grid-template-columns: 1fr; }
+  .ra-plans button { min-height: 44px; }
+}

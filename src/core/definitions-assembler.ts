@@ -2,7 +2,7 @@
 // File responsibility: assembles raw database tables into complete, ordered game definitions
 
 import type {
-  Barrier, BuildingLevel, BuildingStyle, DepositType, EntityType, GameDefinitions, GovernmentLevel, PlacementZone, Profession, Stage, WallStyle, WorldSettings,
+  AnimalKind, Barrier, BuildingLevel, BuildingStyle, DepositType, EntityType, GameDefinitions, GovernmentLevel, PlacementZone, Profession, Stage, ThreatKind, WallStyle, WorldSettings,
 } from './types';
 
 /** صف خام بترتيب اختياري / Raw row with optional ordering */
@@ -42,6 +42,15 @@ export interface RawTables {
   villages?: {
     id: string; name: string; specialty: string; icon: string; color: string; discoverLevel: number | null; angle: number | null; distance: number | null; barrier?: string;
     level: number | null; seed: number | null; product: string; needs?: string[]; stock: number | null; guards: number | null; buildings?: string[]; description: string;
+  }[];
+  /** اختيارية: لا يرسلها خادم أقدم من إضافة الصيد والاعتداءات / Optional: absent from servers older than the hunting and raids addition */
+  animals?: {
+    id: string; name: string; role: string; governmentLevel: number | null; max: number | null; regrowPercent: number | null; food: number | null; gold: number | null;
+    perTrip: number | null; tripMinutes: number | null; cost?: string[]; riskPercent: number | null; description: string;
+  }[];
+  threats?: {
+    id: string; name: string; role: string; governmentLevel: number | null; everyMinutes: number | null; strength: number | null; growthPercent: number | null;
+    lossPercent: number | null; woundPercent: number | null; large?: boolean; description: string;
   }[];
   wallLevels?: { level: number | null; name: string; strength: number | null; governmentLevel: number | null; cost?: string[]; seconds: number | null; description: string }[];
   /** اختيارية: لا يرسلها خادم أقدم من إضافة مستويات القرية / Optional: absent from servers older than the village levels addition */
@@ -147,6 +156,20 @@ const BACKWARD_COMPATIBLE: Partial<WorldSettings> = {
   tributeMinutes: 10,
   villageHallName: '',
   villageMaxLevel: 7,
+  // الصيد والاعتداءات تعمل حين تصل جداولها من الشيت / Hunting and raids work once their tables arrive from the sheet
+  huntingCamp: '',
+  huntingLevel: 8,
+  herdFloorPercent: 10,
+  raidWarningSeconds: 180,
+  raidMaxLossPercent: 5,
+  ransomPercent: 3,
+  awayRaidsMax: 3,
+  maxEscort: 6,
+  roadPostCost: {},
+  roadPostSoldiers: 2,
+  hospitalBuilding: '',
+  hospitalBeds: 4,
+  healMinutes: 10,
   // البوابات الرئيسية: تعمل بهذه القيمة حتى تصل من الشيت / Main gates run on this value until the sheet provides it
   moreGatesLevel: 5,
   // اقتراح نقل المركز / Suggesting the centre's move
@@ -226,6 +249,26 @@ function villages(raw: RawTables): GameDefinitions['villages'] {
   }));
 }
 
+const ANIMAL_ROLES: AnimalKind['role'][] = ['daily', 'trip', 'danger'];
+const THREAT_ROLES: ThreatKind['role'][] = ['signs', 'wolves', 'theft', 'ambush', 'band'];
+
+/** الحيوانات البرية؛ ما دوره غير معروف يُترك / Wild animals; one with an unknown role is dropped */
+const animals = (raw: RawTables): AnimalKind[] => (raw.animals ?? []).flatMap((a) => {
+  const role = known(ANIMAL_ROLES, a.role);
+  return a.id && role && (a.max ?? 0) > 0 ? [{
+    id: a.id, name: a.name, role, governmentLevel: a.governmentLevel ?? 1, max: a.max!, regrowPercent: a.regrowPercent ?? 0, food: a.food ?? 0, gold: a.gold ?? 0,
+    perTrip: a.perTrip ?? 0, tripMinutes: a.tripMinutes ?? 0, cost: parseAmounts(a.cost), riskPercent: a.riskPercent ?? 0, description: a.description,
+  }] : [];
+});
+
+const threats = (raw: RawTables): ThreatKind[] => (raw.threats ?? []).flatMap((t) => {
+  const role = known(THREAT_ROLES, t.role);
+  return t.id && role && (t.everyMinutes ?? 0) > 0 ? [{
+    id: t.id, name: t.name, role, governmentLevel: t.governmentLevel ?? 1, everyMinutes: t.everyMinutes!, strength: t.strength ?? 0, growthPercent: t.growthPercent ?? 0,
+    lossPercent: t.lossPercent ?? 0, woundPercent: t.woundPercent ?? 0, large: t.large === true, description: t.description,
+  }] : [];
+});
+
 const ZONES: PlacementZone[] = ['residential', 'administrative', 'industrial', 'agricultural', 'storage', 'outer'];
 
 /** منطقة معروفة أو null (القيمة الفارغة أو غير المعروفة بلا اقتراح) / A known zone or null (empty or unknown means no suggestion) */
@@ -244,7 +287,9 @@ function worldSettings(raw: Partial<WorldSettings>): WorldSettings {
   /** قائمة "معرف:كمية" من الشيت، أو قاموس القيمة الاحتياطية / An "id:amount" list from the sheet, or the fallback's record */
   const amounts = (v: unknown): Record<string, number> => (Array.isArray(v) ? parseAmounts(v) : ((v as Record<string, number>) ?? {}));
   return {
-    ...world, worldMode: mode === 'flat' ? 'flat' : 'continent', buildingUnlocks: amounts(world.buildingUnlocks),
+    ...world, worldMode: mode === 'flat' ? 'flat' : 'continent',
+    buildingUnlocks: { ...amounts(world.buildingUnlocks), ...(world.huntingCamp && { [world.huntingCamp]: world.huntingLevel }) },
+    roadPostCost: amounts(world.roadPostCost),
     caravanCost: amounts(world.caravanCost), scoutCost: amounts(world.scoutCost), barrierPercents: amounts(world.barrierPercents),
   };
 }
@@ -336,6 +381,8 @@ export function assembleDefinitions(raw: RawTables, version: string): GameDefini
     wallLevels: [...(raw.wallLevels ?? [])].filter((l) => l.level).sort((a, b) => a.level! - b.level!)
       .map((l) => ({ level: l.level!, name: l.name, strength: l.strength ?? 0, governmentLevel: l.governmentLevel ?? 1, cost: parseAmounts(l.cost), seconds: l.seconds ?? 0, description: l.description })),
     villages: villages(raw),
+    animals: animals(raw),
+    threats: threats(raw),
     governmentLevels: governmentLevels(raw.governmentLevels, stages),
     buildingLevels: buildingLevels(raw.buildingLevels),
     startBuildings: [...(raw.startBuildings ?? [])].sort(byOrder).map((r) => r.buildingId).filter((id) => raw.buildings.some((b) => b.id === id)),

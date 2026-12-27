@@ -3,10 +3,10 @@
 // File responsibility: trips on the villages' roads as pure logic — scouting, selling, buying and gifts, the joining garrison, and the kingdom-share caravans.
 // A caravan's load leaves the stock when it departs, and what it brings back waits at the door until the stores have room, so nothing is lost
 
-import { armySize } from './army';
 import { capacityAt, pay, stockTiers, type Check } from './economy';
 import { governmentLevelOf } from './levels';
 import { CURRENCY } from './market';
+import { soldiersFree } from './raids';
 import { formatNumber } from '../utils/format';
 import { ageVillage, hasNeed, HOUR_MS, isJoined, MINUTE_MS, newRecord, realmOf, travelMs, villageById } from './realm';
 import type { GameDefinitions, GameState, Realm, Trip, TripKind, Village, VillageRecord } from './types';
@@ -64,12 +64,13 @@ export function checkScout(defs: GameDefinitions, state: GameState, village: Vil
   return free.ok ? affords(defs, state, defs.world.scoutCost) : free;
 }
 
-export function checkDeal(defs: GameDefinitions, state: GameState, village: Village, deal: Deal, resource: string, amount: number): Check {
+export function checkDeal(defs: GameDefinitions, state: GameState, village: Village, deal: Deal, resource: string, amount: number, escort = 0): Check {
   const record = realmOf(state).villages[village.id];
   if (!record || record.intel < 2) return no('استكشف القرية أولًا لتعرف ما تبيعه وما تحتاجه');
   if (!Number.isInteger(amount) || amount <= 0) return no('أدخل كمية صحيحة أكبر من صفر');
   const free = roadFree(defs, state);
   if (!free.ok) return free;
+  if (escort > soldiersFree(state, defs)) return no('لا يكفي الجنود المتفرغون لمرافقة القافلة');
   if (amount > defs.world.caravanCapacity) return no(`القافلة تحمل ${formatNumber(defs.world.caravanCapacity)} على الأكثر`);
   if (deal === 'buy') {
     if (resource !== village.product || !marketPrice(defs, resource)) return no('القرية لا تبيع هذا المورد');
@@ -89,11 +90,10 @@ export function checkJoin(defs: GameDefinitions, state: GameState, village: Vill
   if (realmOf(state).trips.some((t) => t.village === village.id && t.kind === 'guards')) return no('الحامية في الطريق إليها');
   if (record.intel < 3) return no('أرسل المستكشفين حتى تتأكد المعلومات');
   if (record.loyalty < defs.world.loyaltyToJoin) return no(`الولاء ${formatNumber(Math.floor(record.loyalty))} من ${formatNumber(defs.world.loyaltyToJoin)}؛ لبِّ احتياجها وتاجر معها`);
-  if (soldiersOf(state) < village.guards) return no(`تحتاج ${formatNumber(village.guards)} جنديًا لحمايتها، ولديك ${formatNumber(soldiersOf(state))}`);
+  const free = soldiersFree(state, defs);
+  if (free < village.guards) return no(`تحتاج ${formatNumber(village.guards)} جنديًا لحمايتها، والمتفرغون ${formatNumber(free)}`);
   return roadFree(defs, state);
 }
-
-const soldiersOf = (state: GameState): number => armySize({ army: state.army });
 
 /** يأخذ جنودًا من الجيش بدءًا بأدنى رتبة / Takes soldiers from the army, the lowest rank first */
 function detach(defs: GameDefinitions, army: Amounts, count: number): { army: Amounts; sent: Amounts } {
@@ -120,14 +120,15 @@ function depart(state: GameState, defs: GameDefinitions, village: Village, kind:
 export const sendScout = (state: GameState, defs: GameDefinitions, village: Village, now: number, id: string): GameState =>
   depart({ ...state, resources: pay(state.resources, defs.world.scoutCost) }, defs, village, 'scout', now, id);
 
-export function sendDeal(state: GameState, defs: GameDefinitions, village: Village, deal: Deal, resource: string, amount: number, now: number, id: string): GameState {
+export function sendDeal(state: GameState, defs: GameDefinitions, village: Village, deal: Deal, resource: string, amount: number, now: number, id: string, escort = 0): GameState {
   const gold = dealGold(defs, deal, resource, amount);
   const load = { [resource]: amount };
+  const guard = escort > 0 && { escort };
   const cost = add(defs.world.caravanCost, deal === 'buy' ? { [CURRENCY]: gold } : load);
   const paid = { ...state, resources: pay(state.resources, cost) };
-  if (deal !== 'buy') return depart(paid, defs, village, deal, now, id, { cargo: load, ...(deal === 'sell' && { back: { [CURRENCY]: gold } }) });
+  if (deal !== 'buy') return depart(paid, defs, village, deal, now, id, { cargo: load, ...(deal === 'sell' && { back: { [CURRENCY]: gold } }), ...guard });
   // المشترى يُحجز من المعروض حتى لا يُباع مرتين / What was bought is held from the offer, so it is not sold twice
-  const next = depart(paid, defs, village, 'buy', now, id, { cargo: { [CURRENCY]: gold }, back: load });
+  const next = depart(paid, defs, village, 'buy', now, id, { cargo: { [CURRENCY]: gold }, back: load, ...guard });
   return patchVillage(next, village.id, (r) => ({ ...r, stock: r.stock - amount }));
 }
 
@@ -159,7 +160,7 @@ function reach(defs: GameDefinitions, village: Village, record: VillageRecord, t
 }
 
 /** يضع البضاعة في المخازن بقدر سعتها ويعيد ما لم يتسع؛ نصيب المملكة يدخل المخزن المركزي / Puts goods into the stores up to their room and returns the rest; the kingdom's share enters the central store */
-function unload(state: GameState, defs: GameDefinitions, goods: Amounts, central: boolean, now: number): { state: GameState; left: Amounts } {
+export function unload(state: GameState, defs: GameDefinitions, goods: Amounts, central: boolean, now: number): { state: GameState; left: Amounts } {
   const caps = capacityAt(state, defs, now);
   const tiers = central ? stockTiers(state, defs, now) : null;
   const resources = { ...state.resources };
@@ -217,7 +218,7 @@ export function advanceRealm(state: GameState, defs: GameDefinitions, now: numbe
     // تُروى العودة مرة واحدة، وما لم يتسع ينتظر / The return is told once, and what did not fit waits
     if (trip.returns > realm.tick) events.push({ kind: 'returned', village: village.id, trip: trip.kind, goods: trip.back ?? {} });
     current = stored;
-    if (Object.keys(left).length) trips.push({ ...trip, back: left });
+    if (Object.keys(left).length) trips.push({ ...trip, back: left, escort: undefined });
   }
   for (const [id, record] of Object.entries(villages)) {
     const village = villageById(defs, id);

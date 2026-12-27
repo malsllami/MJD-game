@@ -110,6 +110,19 @@ const FOREST_FRONTIER = {
   tributeMinutes: 10,
   villageHallName: 'دار الشيخ',
   villageMaxLevel: 7,
+  huntingCamp: 'hunting_camp',
+  huntingLevel: 8,
+  herdFloorPercent: 10,
+  raidWarningSeconds: 180,
+  raidMaxLossPercent: 5,
+  ransomPercent: 3,
+  awayRaidsMax: 3,
+  maxEscort: 6,
+  roadPostCost: 'stone:300, wood:200',
+  roadPostSoldiers: 2,
+  hospitalBuilding: 'hospital',
+  hospitalBeds: 4,
+  healMinutes: 10,
   moreGatesLevel: 5,
   recentreDistance: 2,
   centralStoreLevel: 7,
@@ -141,7 +154,7 @@ const MENU_ORDER = [
 ];
 /** فئة كل مبنى في القوائم / Each building's menu category */
 const MENU_CATEGORIES = {
-  industry: ['farm', 'livestock', 'lumber_camp', 'sawmill', 'blacksmith', 'mine', 'oil_field', 'oil_prospector', 'gold_prospector', 'stone_prospector',
+  industry: ['farm', 'livestock', 'hunting_camp', 'lumber_camp', 'sawmill', 'blacksmith', 'mine', 'oil_field', 'oil_prospector', 'gold_prospector', 'stone_prospector',
     'copper_prospector', 'silver_prospector', 'well', 'water_desal', 'power_plant', 'factory'],
   utilities: ['torch', 'wooden_wall', 'gate', 'irrigation_canal', 'village_garden', 'park', 'paving_stone', 'paving_sand', 'pond', 'stream'],
   transport: ['road', 'paved_road', 'port', 'airport', 'train_station'],
@@ -264,6 +277,34 @@ const SEED_BUILDINGS = [
   ['mosque', 'مسجد', 'services', 'plain, coast, plateau, desert', 90, '', 'village', 0, 'mosque', true, ''],
   // إضافة برج المراقبة / Watch tower addition
   ['watch_tower', 'برج مراقبة', 'military', 'plain, coast, plateau, desert', 60, '', 'village', 0, 'watch-tower', true, ''],
+  // إضافة الصيد / Hunting addition
+  ['hunting_camp', 'مخيم صيد', 'agriculture', 'plain, coast, plateau, desert', 60, '', 'village', 0, 'hunting-camp', true, ''],
+];
+
+const SEED_HUNTING_COSTS = [['hunting_camp', 'wood', 180], ['hunting_camp', 'iron', 40]];
+/** أقل من الحظيرة والمزرعة: الصيد مكمل لا بديل / Less than the barn and farm: hunting complements them */
+const SEED_HUNTING_PRODUCTION = [['hunting_camp', 'food', 12]];
+/**
+ * الحيوانات: [المعرف، الاسم، الدور، مستوى الحكم، أكبر عدد، التكاثر في الساعة، الغذاء، الذهب، صيد الرحلة، مدة الرحلة، تكلفتها، المخاطرة، الوصف]
+ * Animals: [id, name, role, government level, largest number, breeding per hour, food, gold, trip catch, trip minutes, trip cost, risk, description]
+ */
+const SEED_ANIMALS = [
+  ['rabbit', 'الأرانب', 'daily', 8, 400, 60, 6, 0, 0, 0, '', 0, 'صيد يومي سريع التكاثر'],
+  ['gazelle', 'الظباء', 'daily', 8, 80, 60, 30, 0, 0, 0, '', 0, 'صيد يومي يقل سريعًا إن كثرت المخيمات'],
+  ['oryx', 'المها', 'trip', 9, 24, 20, 90, 25, 4, 12, 'food:60, gold:20', 25, 'في أطراف الصحراء، لحم كثير وجلود تُباع'],
+  ['ibex', 'الوعول', 'trip', 10, 16, 15, 70, 60, 3, 18, 'food:80, gold:40', 35, 'في الجبال البعيدة، وقرونها غالية'],
+  ['wolf', 'الذئاب', 'danger', 8, 30, 25, 0, 30, 6, 8, 'food:40, iron:10', 40, 'تهاجم الحظائر المكشوفة؛ صيدها يقلل هجماتها'],
+];
+/**
+ * الاعتداءات: [المعرف، الاسم، الدور، مستوى الحكم، كل كم دقيقة، القوة، الزيادة لكل مستوى، الخسارة، الإصابات، كبير، الوصف]
+ * Raids: [id, name, role, government level, every how many minutes, strength, growth per level, loss, wounds, large, description]
+ */
+const SEED_THREATS = [
+  ['signs', 'آثار غرباء', 'signs', 8, 40, 0, 0, 0, 0, false, 'آثار أقدام ونار مطفأة قرب المدينة'],
+  ['wolves', 'هجوم ذئاب', 'wolves', 8, 35, 6, 10, 2, 0, false, 'تهاجم الحظائر خارج السور إن لم يحمها برج مراقبة'],
+  ['thieves', 'سرقة', 'theft', 9, 45, 12, 15, 2, 20, false, 'لصوص يتسللون إلى المخازن ليلًا'],
+  ['ambush', 'كمين للقوافل', 'ambush', 10, 40, 6, 15, 40, 0, false, 'يقطعون الطريق على قافلة بلا حراسة؛ والخسارة نسبة من حمولتها'],
+  ['band', 'عصابة مسلحة', 'band', 11, 75, 30, 20, 5, 25, true, 'مجموعة مسلحة تطلب المواجهة أو الفدية'],
 ];
 
 /** الجيش: مبانيه وتكاليفها، والأسرّة، والأنواع [المعرف، الاسم، الرتبة، تكلفة التجنيد، المدة، الغذاء في الدقيقة] / The army: its buildings, costs, beds, and types [id, name, rank, recruiting cost, seconds, food per minute] */
@@ -328,7 +369,7 @@ const SEED_CENTRAL_STORAGE = [
 /** المهن: [المعرف، الاسم، الأيقونة، اللون] / Trades: [id, name, icon, colour] */
 const SEED_PROFESSIONS = [
   ['farmer', 'مزارع', 'food', '#b6d77a'], ['carpenter', 'نجار', 'wood', '#c99a63'], ['smith', 'حداد', 'iron', '#9fb1c4'],
-  ['miner', 'منقب', 'stone', '#b9b3a8'], ['trader', 'تاجر', 'gold', '#e9c46a'], ['herder', 'راعٍ', 'food', '#8fbf6a'], ['laborer', 'عامل', 'build', '#d8c69a'],
+  ['miner', 'منقب', 'stone', '#b9b3a8'], ['trader', 'تاجر', 'gold', '#e9c46a'], ['herder', 'راعٍ', 'food', '#8fbf6a'], ['hunter', 'صياد', 'hunt', '#b0683a'], ['laborer', 'عامل', 'build', '#d8c69a'],
 ];
 
 /**
@@ -356,6 +397,7 @@ const SEED_JOBS = {
   wood_storage: ['', 0, 0, 'lumber_camp'], stone_storage: ['', 0, 0, 'stone_prospector'], metal_storage: ['', 0, 0, 'blacksmith'], water_storage: ['', 0, 0, 'well'],
   central_storage: ['', 0, 0, ''],
   guards_house: ['', 0, 0, ''], soldiers_house: ['', 0, 0, ''], mosque: ['', 0, 0, ''], watch_tower: ['', 0, 0, ''],
+  hunting_camp: ['hunter', 2, 0, ''],
 };
 
 /**
@@ -373,7 +415,7 @@ const SEED_ZONES = {
   farm: 'agricultural', livestock: 'agricultural',
   engineering_office: 'administrative', foreign_ministry: 'administrative', alliance_house: 'administrative',
   wood_storage: 'storage', stone_storage: 'storage', metal_storage: 'storage', water_storage: 'storage',
-  central_storage: 'administrative', mosque: 'administrative', watch_tower: 'outer',
+  central_storage: 'administrative', mosque: 'administrative', watch_tower: 'outer', hunting_camp: 'outer',
 };
 
 /** مباني إضافة الاقتصاد الحي / Buildings of the living economy addition */
@@ -557,12 +599,12 @@ const SEED_ROWS = {
     ['military_base', 'stone', 1500], ['military_base', 'iron', 600], ['military_base', 'gold', 800],
     ['development_center', 'stone', 200], ['development_center', 'wood', 150], ['development_center', 'gold', 200],
     ['military_command', 'stone', 600], ['military_command', 'iron', 200], ['military_command', 'gold', 400],
-  ].concat(SEED_RESOURCE_COSTS, SEED_DEPOSIT_COSTS, SEED_PRIMITIVE_COSTS, SEED_ECONOMY_COSTS, SEED_MENU_COSTS, SEED_IRRIGATION_COSTS, SEED_SUBSTORE_COSTS, SEED_CENTRAL_COSTS, SEED_ARMY_COSTS, SEED_MOSQUE_COSTS, SEED_WATCH_TOWER_COSTS)),
+  ].concat(SEED_RESOURCE_COSTS, SEED_DEPOSIT_COSTS, SEED_PRIMITIVE_COSTS, SEED_ECONOMY_COSTS, SEED_MENU_COSTS, SEED_IRRIGATION_COSTS, SEED_SUBSTORE_COSTS, SEED_CENTRAL_COSTS, SEED_ARMY_COSTS, SEED_MOSQUE_COSTS, SEED_WATCH_TOWER_COSTS, SEED_HUNTING_COSTS)),
   buildingProduction: amounts_('الكمية في الدقيقة', [
     ['farm', 'food', 30], ['lumber_camp', 'wood', 24], ['mine', 'stone', 18], ['mine', 'iron', 8], ['oil_field', 'oil', 6],
     ['port', 'gold', 30], ['port', 'food', 10], ['water_desal', 'water', 25], ['power_plant', 'power', 25],
     ['livestock', 'food', 25], ['market', 'gold', 30], ['finance_center', 'gold', 60], ['factory', 'gold', 70],
-  ].concat(SEED_RESOURCE_PRODUCTION, SEED_DEPOSIT_PRODUCTION, SEED_PRIMITIVE_PRODUCTION, SEED_ECONOMY_PRODUCTION)),
+  ].concat(SEED_RESOURCE_PRODUCTION, SEED_DEPOSIT_PRODUCTION, SEED_PRIMITIVE_PRODUCTION, SEED_ECONOMY_PRODUCTION, SEED_HUNTING_PRODUCTION)),
   buildingConsumption: amounts_('الكمية في الدقيقة', [
     ['houses', 'food', 2], ['houses', 'water', 1], ['apartments', 'water', 3], ['apartments', 'power', 3], ['apartments', 'food', 4],
     ['livestock', 'water', 2], ['market', 'food', 8], ['civil_defense', 'power', 1], ['hospital', 'water', 2], ['hospital', 'power', 3],
@@ -588,6 +630,18 @@ const SEED_ROWS = {
     return {
       'المعرف': v[0], 'الاسم': v[1], 'التخصص': v[2], 'الأيقونة': v[3], 'اللون': v[4], 'مستوى الاكتشاف': v[5], 'الاتجاه بالدرجات': v[6], 'المسافة بالكيلومتر': v[7],
       'الفاصل': v[8], 'مستوى التطور': v[9], 'بذرة الأرض': v[10], 'المنتج': v[11], 'الاحتياج': v[12], 'أقصى المعروض': v[13], 'جنود الحماية': v[14], 'المباني': v[15], 'الوصف': v[16],
+    };
+  }),
+  animals: SEED_ANIMALS.map(function (a) {
+    return {
+      'المعرف': a[0], 'الاسم': a[1], 'الدور': a[2], 'مستوى الحكم المطلوب': a[3], 'أكبر عدد': a[4], 'نسبة التكاثر في الساعة': a[5], 'الغذاء من الرأس': a[6], 'الذهب من الرأس': a[7],
+      'صيد الرحلة': a[8], 'مدة الرحلة بالدقائق': a[9], 'تكلفة الرحلة': a[10], 'نسبة المخاطرة': a[11], 'الوصف': a[12],
+    };
+  }),
+  threats: SEED_THREATS.map(function (t) {
+    return {
+      'المعرف': t[0], 'الاسم': t[1], 'الدور': t[2], 'مستوى الحكم المطلوب': t[3], 'كل كم دقيقة': t[4], 'القوة': t[5], 'زيادة القوة لكل مستوى': t[6],
+      'نسبة الخسارة': t[7], 'نسبة الإصابات': t[8], 'كبير': t[9], 'الوصف': t[10],
     };
   }),
   wallLevels: SEED_WALL_LEVELS.map(function (l) {

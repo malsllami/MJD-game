@@ -6,13 +6,18 @@
 // (tasks), the market (buying and selling), stores (amounts and capacity), plus a "building" tab to move and demolish
 
 import { isCentralStore, type Tiers } from '../core/central-store';
-import { buildingStatus, capacityAt, isRoad, isUnderConstruction, netRates, stageById, staffingAt, unlockGaps, type Check, richnessOf, movePercent, isFertile, stockTiers, hasBarracks, hasSchool, soldierBedsNow, tradesNow, civilGuardNow } from '../core/economy';
+import { buildingStatus, capacityAt, isRoad, isUnderConstruction, netRates, stageById, staffingAt, unlockGaps, type Check, richnessOf, movePercent, isFertile, stockTiers, hasBarracks, hasSchool, soldierBedsNow, tradesNow, civilGuardNow, hospitalBedsNow } from '../core/economy';
 import { checkTrade, CURRENCY, hasMarket, type Side } from '../core/market';
 import { factorsOf, governmentLevel, housingAt, isUpgradable, isUpgrading, levelOf, levelRow } from '../core/levels';
 import { expansionQuota } from '../core/frontier';
 import { canalNetwork, irrigationFactor, isIrrigated } from '../core/irrigation';
 import { buildingUpgradeCost, checkBuildingUpgrade, upgradeRequirements } from '../core/progression';
-import type { BuildingDef, PlacedBuilding } from '../core/types';
+import type { BuildingDef, PlacedBuilding, RaidRule } from '../core/types';
+import { checkHunt } from '../core/hunting';
+import { cityDefence, raidsOf, soldiersAway, threatsNow, threatStrength } from '../core/raids';
+import { abundance, campYield, herdOf, huntsNow, tripKinds } from '../core/wildlife';
+import { healingLeft } from '../core/wounded';
+import { goodsText, incidentText } from './raid-text';
 import { armyFood, armySize, checkRecruit } from '../core/army';
 import { checkVolunteer } from '../core/civil-guard';
 import { checkWallUpgrade, isStrengthening, wallLevelRows } from '../core/wall-strength';
@@ -47,6 +52,9 @@ export interface PanelActions {
   volunteer(change: 1 | -1): Check;
   /** تدعيم السور كله مستوى واحدًا / Strengthen the whole wall one level */
   strengthen(): Check;
+  /** رحلة صيد خاصة، وقاعدة الرد على الاعتداء الصغير / A special hunting trip, and the rule for answering small raids */
+  hunt(id: string): Check;
+  raidRule(rule: RaidRule): void;
   /** يعرض موضعًا على الخريطة / Shows a place on the map */
   show(x: number, z: number): void;
   /** خطة نموذج تخطيط للعرض، ثم معاينته على الأرض / A layout model's plan for showing, then its preview on the ground */
@@ -66,7 +74,7 @@ export interface PanelActions {
   demolish(uid: string): void;
 }
 
-type Kind = 'government' | 'army' | 'command' | 'watch' | 'housing' | 'work' | 'development' | 'market' | 'storage';
+type Kind = 'hunting' | 'hospital' | 'government' | 'army' | 'command' | 'watch' | 'housing' | 'work' | 'development' | 'market' | 'storage';
 interface Tab {
   id: string;
   name: string;
@@ -138,6 +146,8 @@ export class BuildingPanel {
   private kindOf(def: BuildingDef): Kind {
     const { world } = this.context().defs;
     if (def.id === world.marketBuilding) return 'market';
+    if (def.id === world.huntingCamp) return 'hunting';
+    if (def.id === world.hospitalBuilding && this.context().defs.soldierTypes.length) return 'hospital';
     if (def.id === world.commandBuilding) return 'command';
     if (isWatchTower(def)) return 'watch';
     if (def.id === world.developmentBuilding) return 'development';
@@ -214,6 +224,10 @@ export class BuildingPanel {
           { id: 'upgrade', name: 'الترقية', body: () => this.upgradeTab(), lead: () => this.upgradeLead() },
           { id: 'army', name: 'الجيش', body: () => this.armyTab() },
         ];
+      case 'hunting':
+        return [{ id: 'hunting', name: 'الصيد', body: () => this.huntingTab() }, { id: 'work', name: 'العمل', body: () => this.workTab(def!, placed!) }, building];
+      case 'hospital':
+        return [{ id: 'hospital', name: 'المصابون', body: () => this.hospitalTab() }, building];
       case 'watch':
         return [{ id: 'watch', name: 'الحراسة', body: () => this.watchTab(placed!) }, building];
       case 'command':
@@ -399,8 +413,58 @@ export class BuildingPanel {
     return `<dl class="stats">
         <div><dt>الجنود / الأسرّة</dt><dd>${formatNumber(armySize(state))} / ${formatNumber(beds.any + beds.guards)}</dd></div>
         <div><dt>غذاؤهم في الدقيقة</dt><dd>${formatNumber(Math.round(armyFood(state, defs) * 10) / 10)}</dd></div>
-      </dl>${hungry}${blocked}${table(['النوع', 'العدد', 'تجنيد'], rows)}${posted}${this.wallCard()}
+      </dl>${hungry}${blocked}${table(['النوع', 'العدد', 'تجنيد'], rows)}${posted}${this.securityCard()}${this.wallCard()}
       <p class="panel-note">التجهيز يُدفع مرة واحدة بلا راتب. المجند عامل من المساكن العامة يترك المهن نهائيًا. العمال المتفرغون: ${formatNumber(situation.labourers)}.</p>`;
+  }
+
+  /** الأمن: قوة الدفاع، وقاعدة الحراس للاعتداء الصغير، وآخر ما وقع / Security: the defence, the guards' rule for small raids, and what happened lately */
+  private securityCard(): string {
+    const { defs, state, now } = this.context();
+    const kinds = threatsNow(defs, state);
+    if (!kinds.length) return '';
+    const raids = raidsOf(state);
+    const strongest = Math.max(...kinds.map((k) => (k.role === 'ambush' ? 0 : threatStrength(defs, state, k))));
+    const rule = (id: RaidRule, name: string) => `<button type="button" class="chip${raids.rule === id ? ' on' : ''}" data-rule="${id}" aria-pressed="${raids.rule === id}">${name}</button>`;
+    const log = raids.log.slice(0, 5).map((i) => `<li class="${i.won ? 'done' : ''}"><i>${i.won ? '✓' : ''}</i>${esc(incidentText(defs, i))} <small>قبل ${formatDuration(Math.max(1, Math.floor((now - i.at) / 1000)))}</small></li>`).join('');
+    const away = soldiersAway(state, defs);
+    return `<h3>الأمن</h3><dl class="stats">
+        <div><dt>قوة الدفاع</dt><dd>${formatNumber(Math.round(cityDefence(state, defs, now)))}</dd></div>
+        <div><dt>أقوى تهديد الآن</dt><dd>${formatNumber(Math.round(strongest))}</dd></div>
+        <div><dt>المصابون</dt><dd>${formatNumber(state.wounded?.length ?? 0)}</dd></div>
+        ${away ? `<div><dt>على الطرق</dt><dd>${formatNumber(away)}</dd></div>` : ''}
+      </dl><p class="panel-note">عند السرقة: ${raids.rule === 'pursue' ? 'المطاردة أقوى، وإصاباتها أكثر' : 'لزوم المواضع أقل إصابات'}.</p>
+      <div class="chips">${rule('hold', 'لزوم المواضع')}${rule('pursue', 'المطاردة')}</div>${log ? `<ul class="tasks">${log}</ul>` : '<p class="panel-note">لم يقع اعتداء بعد.</p>'}`;
+  }
+
+  /** الصيد: القطعان ووفرتها، ثم الرحلات الخاصة / Hunting: the herds and their abundance, then the special trips */
+  private huntingTab(): string {
+    const { defs, state, now } = this.context();
+    const reasons = new Set<string>();
+    const herds = defs.animals.map((a) => [`${esc(a.name)}<br><small>${esc(a.description)}</small>`, `${formatNumber(Math.floor(herdOf(state.wild, a)))} / ${formatNumber(a.max)}`, `${formatNumber(Math.round(abundance(state.wild, a) * 100))}٪`]);
+    const trips = tripKinds(defs).map((a) => {
+      const check = checkHunt(state, defs, a, now);
+      if (!check.ok) reasons.add(`${a.name}: ${check.reason}`);
+      const gain = goodsText(defs, { food: a.food * a.perTrip, gold: a.gold * a.perTrip });
+      return [`${esc(a.name)}<br><small>${esc(goodsText(defs, a.cost))}</small>`, `${formatDuration(a.tripMinutes * 60)}<br><small>${esc(gain)}</small>`, `${formatNumber(a.riskPercent)}٪`, `<button type="button" class="chip" data-hunt="${esc(a.id)}" aria-label="رحلة صيد ${esc(a.name)}" ${check.ok ? '' : 'disabled'}>انطلق</button>`];
+    });
+    const out = huntsNow(state).map((h) => `<li><i></i>رحلة ${esc(defs.animals.find((a) => a.id === h.kind)?.name ?? '')} ${h.returns > now ? `تعود بعد ${formatDuration(Math.ceil((h.returns - now) / 1000))}` : 'عادت وتنتظر مكانًا في المخزن'}</li>`).join('');
+    return `<dl class="stats"><div><dt>إنتاج المخيم من طاقته</dt><dd>${formatNumber(Math.round(campYield(state.wild, defs) * 100))}٪</dd></div></dl>
+      ${table(['الحيوان', 'العدد', 'الوفرة'], herds)}<p class="panel-note">كثرة المخيمات تقلل القطعان فيقل صيدها، وهي تتكاثر حين يخف الصيد.</p>
+      <h3>رحلات خاصة</h3>${out ? `<ul class="tasks">${out}</ul>` : ''}${table(['الرحلة', 'المدة والصيد', 'المخاطرة', 'إرسال'], trips)}
+      ${reasons.size ? `<p class="panel-note warn">${esc([...reasons].join('. '))}.</p>` : ''}<p class="panel-note">المخاطرة احتمال العودة بنصف الصيد.</p>`;
+  }
+
+  /** المستشفى: الأسرّة، وكل مصاب ومتى يعود / The hospital: beds, and each wounded soldier with when they return */
+  private hospitalTab(): string {
+    const { defs, state, now } = this.context();
+    const beds = hospitalBedsNow(state, defs, now);
+    const wounded = state.wounded ?? [];
+    const rows = wounded.map((w, i) => [esc(defs.soldierTypes.find((t) => t.id === w.type)?.name ?? w.type), i < beds ? 'على سرير' : 'ينتظر سريرًا', formatDuration(Math.ceil(healingLeft(w.left, i, beds) / 1000))]);
+    return `<dl class="stats">
+        <div><dt>المصابون</dt><dd>${formatNumber(wounded.length)}</dd></div>
+        <div><dt>الأسرّة</dt><dd>${formatNumber(beds)}</dd></div>
+      </dl>${rows.length ? table(['الجندي', 'الحال', 'يعود بعد'], rows) : '<p class="panel-note">لا مصابين الآن.</p>'}
+      <p class="panel-note">المصاب لا يقاتل حتى يُشفى. العلاج على سرير ${formatNumber(defs.world.healMinutes)} دقائق، وبلا سرير ثلاثة أمثالها. ترقية المستشفى تزيد أسرّته.</p>`;
   }
 
   /** متانة السور الآن، وما تضيفه الترقية التالية وتكلفتها / The wall's strength now, with what the next upgrade adds and costs */
@@ -448,7 +512,7 @@ export class BuildingPanel {
     return `<dl class="stats">
         <div><dt>عدد الجنود</dt><dd>${formatNumber(armySize(state))}</dd></div>
         <div><dt>نقاط الضعف</dt><dd>${formatNumber(weak.length)}</dd></div>
-      </dl>${table(['الموقع', 'الموجود', 'المطلوب'], rows)}${list}${this.wallCard()}`;
+      </dl>${this.securityCard()}${table(['الموقع', 'الموجود', 'المطلوب'], rows)}${list}${this.wallCard()}`;
   }
 
   /** برج المراقبة: هل عليه رامٍ، وما يحميه من المباني خارج السور / The watch tower: whether an archer mans it, and the buildings it protects outside the wall */
@@ -615,6 +679,17 @@ export class BuildingPanel {
     if (volunteer) {
       const result = this.actions.volunteer(volunteer === '1' ? 1 : -1);
       this.message = result.ok ? '' : result.reason;
+      return this.render(true);
+    }
+    const hunt = t.closest<HTMLButtonElement>('[data-hunt]')?.dataset.hunt;
+    if (hunt) {
+      const result = this.actions.hunt(hunt);
+      this.message = result.ok ? '' : result.reason;
+      return this.render(true);
+    }
+    const rule = t.closest<HTMLElement>('[data-rule]')?.dataset.rule;
+    if (rule) {
+      this.actions.raidRule(rule as RaidRule);
       return this.render(true);
     }
     if (t.closest('[data-strengthen]')) {

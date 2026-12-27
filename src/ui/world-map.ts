@@ -4,7 +4,8 @@
 import { checkDeal, checkJoin, checkScout, dealGold, dealLimit, playerTrips, type Deal } from '../core/caravans';
 import type { Check } from '../core/economy';
 import { governmentLevelOf } from '../core/levels';
-import { isJoined, realmOf, routeOf, travelMs, tributeRates, trustOf, villageFigures, type RouteState, type Trust } from '../core/realm';
+import { isJoined, realmOf, travelMs, tributeRates, trustOf, villageFigures, type RouteState, type Trust } from '../core/realm';
+import { ambushKind, checkPost, roadState, soldiersFree } from '../core/raids';
 import type { GameDefinitions, GameState, TripKind, Village } from '../core/types';
 import type { MapView } from '../services/village-store';
 import { formatDuration, formatNumber, parseNumber } from '../utils/format';
@@ -15,14 +16,15 @@ import { liveHtml } from './live-html';
 
 export interface WorldMapActions {
   scout(id: string): Check;
-  deal(id: string, deal: Deal, resource: string, amount: number): Check;
+  deal(id: string, deal: Deal, resource: string, amount: number, escort: number): Check;
+  guardRoad(id: string): Check;
   join(id: string): Check;
   enter(id: string, view: MapView): void;
   closed(): void;
 }
 
 const TRUST_TEXT: Record<Trust, string> = { none: 'غير معروفة', low: 'منخفضة · سماع غير مؤكد', medium: 'متوسطة · جزئية أو قديمة', high: 'مرتفعة · مؤكدة وحديثة' };
-const ROUTE_TEXT: Record<RouteState, string> = { active: 'تجاري نشط', scouting: 'يحتاج إلى استطلاع', unknown: 'غير مكتشف' };
+const ROUTE_TEXT: Record<RouteState, string> = { active: 'تجاري نشط', scouting: 'يحتاج إلى استطلاع', danger: 'معرض للخطر', unknown: 'غير مكتشف' };
 const TRIP_TEXT: Record<TripKind, string> = { scout: 'مستكشفون', sell: 'قافلة بيع', gift: 'هدية', buy: 'قافلة شراء', guards: 'حامية', tribute: 'نصيب المملكة' };
 const DEALS: { id: Deal; name: string }[] = [{ id: 'sell', name: 'بيع' }, { id: 'gift', name: 'هدية' }, { id: 'buy', name: 'شراء' }];
 const SIDES = ['الشرق', 'الشمال الشرقي', 'الشمال', 'الشمال الغربي', 'الغرب', 'الجنوب الغربي', 'الجنوب', 'الجنوب الشرقي'];
@@ -35,6 +37,7 @@ export class WorldMap {
   private deal: Deal = 'sell';
   private resource = '';
   private amount = '';
+  private escort = 0;
   private note = '';
   private timer = 0;
 
@@ -105,9 +108,12 @@ export class WorldMap {
     if (!v) return;
     if (act === 'enter') return this.actions.enter(v.id, { ...this.scene!.view, selected: v.id });
     if (act === 'scout') this.report(this.actions.scout(v.id), 'انطلق المستكشفون');
+    else if (act === 'post') this.report(this.actions.guardRoad(v.id), 'أُقيمت نقطة الحراسة، والطريق آمن');
+    else if (act.startsWith('escort:')) this.escort = Math.max(0, this.escort + Number(act.slice(7)));
     else if (act === 'join') this.report(this.actions.join(v.id), 'قبلت الانضمام، وانطلقت الحامية إلى القرية');
     else if (act === 'send') {
-      const result = this.actions.deal(v.id, this.deal, this.resource, parseNumber(this.amount));
+      const result = this.actions.deal(v.id, this.deal, this.resource, parseNumber(this.amount), this.escort);
+      if (result.ok) this.escort = 0;
       if (result.ok) this.amount = '';
       this.report(result, 'انطلقت القافلة');
     } else if (act === 'max') {
@@ -136,7 +142,7 @@ export class WorldMap {
       cityLevel: governmentLevelOf(defs, state),
       regions: defs.villages.map((v) => ({
         id: v.id, angle: v.angle, distance: v.distance, barrier: v.barrier, color: v.color, known: !!villages[v.id], joined: isJoined(villages[v.id]),
-        homes: Math.min(14, 3 + 2 * villageFigures(defs, v, villages[v.id]).level), route: routeOf(defs, state, v, now),
+        homes: Math.min(14, 3 + 2 * villageFigures(defs, v, villages[v.id]).level), route: roadState(defs, state, v, now),
       })),
     });
     const level = governmentLevelOf(defs, state);
@@ -215,16 +221,20 @@ export class WorldMap {
       row('مستوى التطور', sure ? formatNumber(figures.level) : 'غير معروف'),
       row('العلاقة', relation),
       row('المسافة', `${formatNumber(v.distance)} كم · ${lasting(travelMs(defs, v, 'sell'))}`),
-      row('الطريق', ROUTE_TEXT[routeOf(defs, state, v, now)]),
+      row('الطريق', ROUTE_TEXT[roadState(defs, state, v, now)]),
       row('الثقة في المعلومات', TRUST_TEXT[trust.grade]),
       ...(known ? [row('تحتاج', list(record.need) || 'مكتفية الآن')] : []),
       ...(joined ? [row('الحامية', `${formatNumber(Object.values(record.guards ?? {}).reduce((a, n) => a + n, 0))} جنديًا`), row('ترسل في الدقيقة', list(tributeRates(defs, v, record)) || '—')] : []),
     ].join('');
     const loyalty = `<div class="wm-loyalty"><span>الولاء للمملكة</span><b>${formatNumber(Math.floor(record.loyalty))} من ${formatNumber(100)}</b><i style="--p:${Math.min(100, record.loyalty)}%;--mark:${defs.world.loyaltyToJoin}%"></i></div>`;
+    const post = checkPost(state, defs, v.id);
+    const posting = record.post
+      ? `<p class="wm-note ok">على الطريق نقطة حراسة فيها ${formatNumber(defs.world.roadPostSoldiers)} من الجنود، فلا كمائن.</p>`
+      : ambushKind(defs, state) ? `<button type="button" class="wm-btn" data-wm="post" ${post.ok ? '' : 'disabled'}>أقم نقطة حراسة على الطريق<small>${post.ok ? `${list(defs.world.roadPostCost)} · ${formatNumber(defs.world.roadPostSoldiers)} من الجنود` : esc(post.reason)}</small></button>` : '';
     const join = joined ? '' : checkJoin(defs, state, v);
     const joinPart = !join || !sure ? '' : `<button type="button" class="wm-btn gold" data-wm="join" ${join.ok ? '' : 'disabled'}>اقبل انضمامها<small>${join.ok ? `${formatNumber(v.guards)} جنود يبقون فيها لحمايتها` : esc(join.reason)}</small></button>`;
     return `${head(esc(v.name), `${esc(v.specialty)} · جهة ${side}`)}
-      <div class="wm-body"><p>${esc(v.description)}</p><div class="wm-facts">${facts}</div>${loyalty}${known ? this.trade(v, name) : why}${this.note}</div>
+      <div class="wm-body"><p>${esc(v.description)}</p><div class="wm-facts">${facts}</div>${loyalty}${known ? this.trade(v, name) : why}${posting}${this.note}</div>
       <footer>${joinPart}<button type="button" class="wm-btn" data-wm="enter">ادخل القرية<small>${joined ? 'ابنِ فيها وأدرها' : 'زيارة'}</small></button>${joined ? '' : scoutButton}</footer>`;
   }
 
@@ -236,10 +246,15 @@ export class WorldMap {
     const tabs = DEALS.map((d) => `<button type="button" data-wm="deal:${d.id}" aria-pressed="${d.id === this.deal}">${d.name}</button>`).join('');
     if (!options.length) return `<div class="wm-trade"><nav>${tabs}</nav><p class="wm-note">القرية مكتفية الآن، وسيظهر احتياجها من جديد.</p></div>`;
     const offer = this.deal === 'buy' ? `المعروض ${formatNumber(Math.floor(record.stock))}` : '';
+    const { defs, state } = this.context();
+    const most = Math.min(defs.world.maxEscort, soldiersFree(state, defs));
+    this.escort = Math.min(this.escort, most);
+    // المرافقة تظهر حين تبدأ الكمائن / The escort shows once ambushes begin
+    const escort = !ambushKind(defs, state) || record.post ? '' : `<div class="wm-res"><span>المرافقون</span><button type="button" data-wm="escort:-1" aria-label="مرافق أقل" ${this.escort ? '' : 'disabled'}>−</button><b>${formatNumber(this.escort)}</b><button type="button" data-wm="escort:1" aria-label="مرافق أكثر" ${this.escort < most ? '' : 'disabled'}>+</button><small>المتفرغون ${formatNumber(soldiersFree(state, defs))}</small></div>`;
     return `<div class="wm-trade"><nav>${tabs}</nav>
       <div class="wm-res">${options.map((id) => `<button type="button" data-wm="res:${esc(id)}" aria-pressed="${id === this.resource}">${name(id)}</button>`).join('')}<small>${offer}</small></div>
       <div class="wm-send"><input name="amount" inputmode="numeric" autocomplete="off" placeholder="الكمية" aria-label="الكمية" /><button type="button" data-wm="max">الأقصى</button><button type="button" class="gold" data-wm="send">أرسل</button></div>
-      <p class="wm-quote" data-quote></p></div>`;
+      ${escort}<p class="wm-quote" data-quote></p></div>`;
   }
 
   /** ثمن الكمية المكتوبة أو سبب تعذرها / The typed amount's price, or why it cannot be sent */
@@ -251,7 +266,7 @@ export class WorldMap {
     const amount = parseNumber(this.amount);
     const limit = `أكثر ما يمكن إرساله الآن ${formatNumber(dealLimit(defs, state, v, this.deal, this.resource))}`;
     if (!this.amount.trim()) return void (el.textContent = limit);
-    const check = checkDeal(defs, state, v, this.deal, this.resource, amount);
+    const check = checkDeal(defs, state, v, this.deal, this.resource, amount, this.escort);
     const gold = formatNumber(dealGold(defs, this.deal, this.resource, amount));
     el.textContent = !check.ok ? check.reason : this.deal === 'gift' ? 'بلا مقابل، وترفع الولاء أكثر من البيع' : this.deal === 'buy' ? `تدفع ${gold} ذهب` : `تعود بـ${gold} ذهب`;
   }
