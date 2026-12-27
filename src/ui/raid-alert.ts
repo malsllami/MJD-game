@@ -47,6 +47,7 @@ export class RaidAlert {
       { id: 'sally', name: 'الخروج إليهم', text: `فرصة الصد ${percent(planChance(state, defs, 'sally', now))} · إصابات أكثر` },
       { id: 'ransom', name: 'دفع فدية', text: `${formatNumber(ransomOf(state, defs))} ذهب ويرحلون الآن` },
     ];
+    this.el.classList.toggle('folded', !this.open);
     const chosen = plans.find((p) => p.id === band.plan);
     const body = this.open
       ? `<p>قوتهم ${formatNumber(Math.round(threatStrength(defs, state, kind)))} وقوة دفاعك ${formatNumber(Math.round(cityDefence(state, defs, now)))}. إن لم تختر، يدافع الجنود من السور.</p>

@@ -11,9 +11,16 @@
 .ra-plans [aria-pressed='true'] { background: var(--gold); border-color: var(--gold); color: var(--gold-ink); }
 .ra-plans [aria-pressed='true'] small { color: inherit; }
 .ra-plans button:disabled { opacity: 0.5; }
+/* الإشعارات تنزل أسفل الشاشة ما دام التنبيه ظاهرًا / Notices move to the bottom while the alert shows */
+#hud:has(> .raid-alert:not([hidden])) > .toast { top: auto; bottom: calc(110px + var(--safe-b)); }
+.tasks.raid-log { grid-template-columns: 1fr; }
+.raid-log small { margin-inline-start: auto; white-space: nowrap; }
 @media (max-width: 899px), (pointer: coarse) and (orientation: portrait), (pointer: coarse) and (max-height: 500px) {
   .raid-alert { top: calc(var(--top, 60px) + var(--gap)); left: calc((100% - 62px) / 2); width: min(440px, calc(100vw - 82px)); }
   .raid-alert b { font-size: 12px; }
+  /* مطويًا يترك زر الإغلاق في النوافذ والخريطة ظاهرًا / Folded, it leaves the close button of windows and the map in view */
+  .raid-alert.folded { left: 50%; width: min(300px, calc(100vw - 150px)); padding: 3px; }
+  .raid-alert.folded .ra-head { min-height: 34px; padding: 4px 8px; }
 }
 @media (max-width: 899px) and (orientation: portrait) {
   .ra-plans { grid-template-columns: 1fr; }

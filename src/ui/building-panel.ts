@@ -433,7 +433,7 @@ export class BuildingPanel {
         <div><dt>المصابون</dt><dd>${formatNumber(state.wounded?.length ?? 0)}</dd></div>
         ${away ? `<div><dt>على الطرق</dt><dd>${formatNumber(away)}</dd></div>` : ''}
       </dl><p class="panel-note">عند السرقة: ${raids.rule === 'pursue' ? 'المطاردة أقوى، وإصاباتها أكثر' : 'لزوم المواضع أقل إصابات'}.</p>
-      <div class="chips">${rule('hold', 'لزوم المواضع')}${rule('pursue', 'المطاردة')}</div>${log ? `<ul class="tasks">${log}</ul>` : '<p class="panel-note">لم يقع اعتداء بعد.</p>'}`;
+      <div class="chips">${rule('hold', 'لزوم المواضع')}${rule('pursue', 'المطاردة')}</div>${log ? `<ul class="tasks raid-log">${log}</ul>` : '<p class="panel-note">لم يقع اعتداء بعد.</p>'}`;
   }
 
   /** الصيد: القطعان ووفرتها، ثم الرحلات الخاصة / Hunting: the herds and their abundance, then the special trips */

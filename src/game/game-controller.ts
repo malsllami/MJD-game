@@ -61,6 +61,7 @@ import { People } from '../world/people';
 import { cityGate, gateOpenings, gatePaving, gateView, linesOf, otherGates } from '../core/gate-plan';
 import { LightPools, type Pool } from '../world/light-pools';
 import { Smoke } from '../world/smoke';
+import { WildAnimals } from '../world/wild-animals';
 import { roadSide } from '../world/building-stance';
 import { VillageWall } from '../world/village-wall';
 import { planRing, type RingPlan } from '../world/ring-plan';
@@ -209,6 +210,7 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
   });
   const people = new People(game.scene, world, game.maxPeople, game.shadows, cityDay, { headingOf: (uid) => models.headingOf(uid), lookouts: (x, z) => villageWall.lookouts(x, z), corners: () => villageWall.cornerTops });
   const animals = new Animals(game.scene, world, game.library, game.shadows, cityDay, (plan, where) => people.onRoute(plan, where));
+  const wild = new WildAnimals(game.scene, world, game.shadows);
   const carts = new Carts(game.scene, world, game.library, game.shadows, roadLayout, cityDay);
   // أصوات المدينة الخافتة تتبع ما يظهر قرب الكاميرا / The city's quiet sounds follow what appears near the camera
   const sounds = new CitySounds(cityDay.hours, () => {
@@ -1322,6 +1324,7 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     marketPlaced = signature;
     const lines = linesOf(edges, (x, z) => roadLayout.shown(x, z));
     cityDay.place(state, marketGateEdges(state, defs), { tiles: new Set(tiles), lines });
+    wild.place(state, defs, new Set(tiles));
   };
 
   /** الطرق حسب مرتبتها: شارع رئيسي من البوابة إلى الساحة، وشوارع مرصوفة، وأزقة / Roads by rank: a main street from the gate to the plaza, paved streets, and alleys */
@@ -1524,6 +1527,7 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
         return forest && !owned.has(tileKey(x, z)) && d > inner && d <= inner + defs.world.frontierDepth;
       };
       cityDay.sync(state, now);
+      wild.sync(state, defs, cityDay.gate?.opening ?? null);
       carts.sync(state.population);
       people.sync(state, defs, focus, roadLayout, woods);
       // الخريطة المصغرة من البيانات: المكامن بلون موردها، والمباني بلون فاتح / The minimap from data: deposits in their resource's colour, buildings light
