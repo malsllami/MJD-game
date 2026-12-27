@@ -196,7 +196,7 @@ function shortStaffed(c: Case, mine: (def: BuildingDef) => boolean): Draft[] {
     return { profession, left, name, idle, ...g };
   }).filter((g) => g.left > 0).map((g): Draft => ({
     id: `staff:${g.profession}`, severity: g.idle ? 'urgent' : 'important', impact: Math.round(40 + 40 * (g.missing / g.needed)),
-    title: `${buildingsText(g.at.length)} ينقصها ${g.name}`, cause: `المطلوب ${formatNumber(g.needed)} من هذه المهنة، والناقص ${formatNumber(g.missing)}`,
+    title: `${buildingsText(g.at.length)} ${g.at.length === 1 ? 'ينقصه' : g.at.length === 2 ? 'ينقصهما' : 'ينقصها'} ${g.name}`, cause: `المطلوب ${formatNumber(g.needed)} من هذه المهنة، والناقص ${formatNumber(g.missing)}`,
     neglect: g.idle ? 'مبنى متوقف بالكامل لأن لا أحد يعمل فيه' : 'تعمل هذه المباني بجزء من إنتاجها', spots: spotsOf(g.at), ...byWorkers(c, g.profession, g.left),
   }));
 }

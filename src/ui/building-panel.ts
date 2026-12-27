@@ -31,6 +31,7 @@ import type { CentrePlan } from '../core/city-centre';
 import { LAYOUTS, type CityPlan, type LayoutId } from '../core/city-planner';
 import { liveHtml } from './live-html';
 import { GROUPS, planPicture } from './plan-preview';
+import { statusText } from './building-status-text';
 import { icon } from './icons';
 import type { PanelContext } from './ministries-panel';
 import { signed, table } from './table';
@@ -203,16 +204,7 @@ export class BuildingPanel {
 
   private statusOnly(placed: PlacedBuilding): string {
     const ctx = this.context();
-    const status = buildingStatus(placed, ctx.state, ctx.defs, ctx.now);
-    const profession = (id: string) => ctx.defs.professions.find((p) => p.id === id)?.name ?? id;
-    const resource = (id: string) => ctx.defs.resources.find((r) => r.id === id)?.name ?? id;
-    switch (status.kind) {
-      case 'constructing': return `تحت الإنشاء · ${formatDuration(Math.ceil((placed.completesAt - ctx.now) / 1000))}`;
-      case 'disconnected': return 'متوقف · لا يصله طريق متصل بمبنى الحكم';
-      case 'stopped': return `متوقف · ينقصه ${status.missing.map(resource).join('، ')}`;
-      case 'understaffed': return `متوقف · ينقصه عمال (${profession(status.profession)})`;
-      default: return 'يعمل';
-    }
+    return statusText(placed, ctx.state, ctx.defs, ctx.now);
   }
 
   private tabsFor(kind: Kind, def: BuildingDef | null, placed: PlacedBuilding | null): Tab[] {

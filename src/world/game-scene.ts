@@ -46,9 +46,16 @@ export interface TileDragHandler {
   end(): void;
 }
 
+/** بُعد الكاميرا في صورة الموضع بالمربعات / The camera's distance in a place's picture, in tiles */
+const PICTURE_TILES = 7.5;
+/** المبنى يعلو موضعه على الأرض، فتُرفع الصورة بهذه النسبة من ارتفاع الشاشة / A building rises above its spot on the ground, so the picture is raised by this share of the screen's height */
+const PICTURE_LIFT = 0.05;
+
 export interface GameScene {
   /** إيقاف الرسم خلف شاشة كاملة أخرى مثل خريطة العالم / Stop drawing behind another full screen, such as the world map */
   setPaused(paused: boolean): void;
+  /** صورة لموضع من المدينة كما هي الآن، دون أن تتحرك كاميرا اللاعب / A picture of a place in the city as it is now, without moving the player's camera */
+  picture(at: { x: number; z: number }, width: number, height: number): string;
   readonly engine: Engine;
   readonly scene: Scene;
   readonly camera: StrategyCamera;
@@ -210,6 +217,19 @@ export function createGameScene(canvas: HTMLCanvasElement, world: World, defs: G
 
   return {
     setPaused: (on) => void (paused = on),
+    picture(at, width, height) {
+      const out = document.createElement('canvas');
+      out.width = width;
+      out.height = height;
+      const p = tileAnchor(at);
+      camera.visit(p.x, p.z, PICTURE_TILES * world.settings.tileSize, () => {
+        scene.render();
+        // اقتصاص وسط المشهد بنسبة الصورة المطلوبة / The scene's middle, cropped to the picture's proportions
+        const k = Math.min(canvas.width / width, canvas.height / height);
+        out.getContext('2d')!.drawImage(canvas, (canvas.width - width * k) / 2, Math.max(0, (canvas.height - height * k) / 2 - canvas.height * PICTURE_LIFT), width * k, height * k, 0, 0, width, height);
+      });
+      return out.toDataURL('image/jpeg', 0.82);
+    },
     engine,
     scene,
     camera,

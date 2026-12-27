@@ -6,6 +6,9 @@ import { APP_CONFIG } from '../config/app.config';
 
 type CameraConfig = typeof APP_CONFIG.camera;
 
+/** ميل الكاميرا حين تلتقط صورة موضع / The camera's tilt when it pictures a place */
+const PICTURE_BETA = 1.02;
+
 /** مفاتيح التحريك: WASD والأسهم / Pan keys: WASD and arrows */
 const PAN_KEYS: Record<string, [number, number]> = {
   KeyW: [0, 1], ArrowUp: [0, 1],
@@ -98,6 +101,42 @@ export class StrategyCamera {
     this.camera.target.x = x;
     this.camera.target.z = z;
     this.clamp();
+  }
+
+  /**
+   * انتقال هادئ إلى موضع؛ shift يزيحه عن وسط الشاشة بنسبة من ارتفاعها حتى لا تغطيه بطاقة
+   * A quiet glide to a place; shift moves it off the screen's centre, as a share of its height, so a card does not cover it
+   */
+  glideTo(x: number, z: number, radius: number, shift: { x: number; y: number }): void {
+    this.glide = { radius, x, z };
+    this.shift(shift, radius);
+  }
+
+  /** إزاحة ما تنظر إليه الكاميرا على الشاشة؛ صفر يعيده إلى الوسط / Offsets what the camera looks at on the screen; zero brings it back to the centre */
+  shift(by: { x: number; y: number }, radius = this.camera.radius): void {
+    const height = 2 * radius * Math.tan(this.camera.fov / 2);
+    this.camera.targetScreenOffset.set(by.x * height, by.y * height);
+  }
+
+  /** زيارة خاطفة لموضع ثم العودة، لالتقاط صورته / A momentary visit to a place and back, to picture it */
+  visit(x: number, z: number, radius: number, run: () => void): void {
+    const { camera } = this;
+    const before = { glide: this.glide, target: camera.target.clone(), radius: camera.radius, beta: camera.beta, offset: camera.targetScreenOffset.clone() };
+    this.glide = null;
+    camera.target.x = x;
+    camera.target.z = z;
+    camera.radius = radius;
+    camera.beta = PICTURE_BETA;
+    camera.targetScreenOffset.set(0, 0);
+    try {
+      run();
+    } finally {
+      this.glide = before.glide;
+      camera.target.copyFrom(before.target);
+      camera.radius = before.radius;
+      camera.beta = before.beta;
+      camera.targetScreenOffset.copyFrom(before.offset);
+    }
   }
 
   private onKey(e: KeyboardEvent, down: boolean): void {

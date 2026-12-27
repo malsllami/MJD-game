@@ -15,7 +15,8 @@
   --gold-soft: #e9d39b;
   --gold-ink: #16221f;
   --green: #2c6a57;
-  --body: 'IBM Plex Sans Arabic', system-ui, 'Segoe UI', Tahoma, sans-serif;
+  --head: 'Reem Kufi', 'Readex Pro', system-ui, sans-serif;
+  --body: 'Readex Pro', system-ui, 'Segoe UI', Tahoma, sans-serif;
   --gap: 10px;
   --map: 250px;
   --panel: 340px;
@@ -29,6 +30,7 @@
 [hidden] { display: none !important; }
 html, body { height: 100%; margin: 0; overflow: hidden; background: #0d1720; }
 body { font-family: var(--body); color: var(--ink); -webkit-tap-highlight-color: transparent; }
+h2, h3 { font-family: var(--head); font-weight: 600; }
 button { font: inherit; color: inherit; cursor: pointer; }
 button:focus-visible { outline: 2px solid var(--gold-soft); outline-offset: 2px; }
 
@@ -439,7 +441,7 @@ button:focus-visible { outline: 2px solid var(--gold-soft); outline-offset: 2px;
     width: min(390px, calc(100vw - var(--gap) * 2)); padding: 12px; gap: 9px; z-index: 6; background: var(--glass-solid);
   }
   .confirm-bar.docked { bottom: calc(var(--dock) + var(--gap)); }
-  .toast { top: calc(var(--top) + var(--gap)); left: 50%; }
+  .toast { top: calc(var(--top) + var(--gap)); left: 50%; width: max-content; }
 }
 
 /* الجوال بالطول: شريط علوي بأرقام مختصرة / Portrait phones: a top strip with short numbers */

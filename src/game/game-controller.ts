@@ -80,6 +80,7 @@ import { clearVillages } from '../services/village-store';
 import type { GameSession } from './game-session';
 import { RaidAlert } from '../ui/raid-alert';
 import { mountTravel, type Place } from './world-travel';
+import { mountCouncil } from './council-hall';
 
 const TICK_MS = 250;
 const HUD_MS = 500;
@@ -371,6 +372,23 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
   });
   /** زيارة قرية لم تنضم: مشاهدة بلا أوامر / Visiting a village that has not joined: looking, with no orders */
   const visiting = !!place && !place.joined;
+
+  let cityCovered = false;
+  const council = mountCouncil(root, defs, world, game, session, {
+    covered: (on) => {
+      cityCovered = on;
+      if (on) toast.hold(true);
+    },
+    pickBuilding: (b) => pickBuilding(b),
+    clear: () => {
+      setMode({ kind: 'idle' });
+      closeSelection();
+      buildBar.setOpen(false);
+      toggleDockPanel(root, '');
+    },
+    picture: (def) => thumbnails.get(styleOf(def), era()),
+    changed: () => refresh(true),
+  }, !visiting);
 
   let mode: Mode = { kind: 'idle' };
   let gridAlways = false;
@@ -715,6 +733,7 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
   // ===== التحديد والأوامر / Selection and commands =====
 
   game.onTileClick((tile, at, sight) => {
+    if (council.looking) return;
     if (visiting) {
       const seen = byId.get(buildingAt(session.state, tile.x, tile.z)?.buildingId ?? '');
       return void (seen && toast.show(seen.name));
@@ -1375,6 +1394,9 @@ export function startGame(root: HTMLElement, defs: GameDefinitions, world: World
     session.tick(now);
     travel.tell();
     raidAlert.refresh();
+    council.refresh(now);
+    // الأخبار المؤجلة تنتظر أيضًا فراغ اللاعب مما بدأه من الديوان / Held news also waits until the player finishes what they began from the council
+    if (!cityCovered && mode.kind === 'idle') toast.hold(false);
     const state = session.state;
     followCentre();
     // الأرض تُسوّى تحت المباني، والطبيعة تُزال منها ومن جوانب الطرق / Level under buildings; clear nature there and beside roads

@@ -1,11 +1,13 @@
 // مسؤولية الملف: نقطة البداية — تحميل التعريفات، توليد العالم، بناء المشهد، متابعة الحفظ أو بدء دولة جديدة في موقع الانطلاق، ثم تشغيل اللعبة
 // File responsibility: entry point — load definitions, generate the world, build the scene, resume a save or start a new nation at the start site, then run
 
-import '@fontsource/ibm-plex-sans-arabic/400.css';
-import '@fontsource/ibm-plex-sans-arabic/700.css';
+import '@fontsource/readex-pro/400.css';
+import '@fontsource/readex-pro/700.css';
+import '@fontsource/reem-kufi/600.css';
 import './styles/main.css';
 import './styles/world-map.css';
 import './styles/raid-alert.css';
+import './styles/council.css';
 
 import { APP_CONFIG } from './config/app.config';
 import { suggestStartSites } from './core/start-sites';

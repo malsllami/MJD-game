@@ -1,0 +1,198 @@
+/* مسؤولية الملف: تنسيق ديوان الحكم وعين المستشار — الجوال طولًا أولًا، ثم العرض والكمبيوتر
+   File responsibility: styles of the council and the advisor's eye — upright phones first, then sideways and desktop */
+
+.council, .council-eye { --brass: #e8cf95; --paper: #f3ecdc; --dim: #b9b6a6; --edge: rgba(232, 207, 149, 0.2); color: var(--paper); font-size: 14px; line-height: 1.6; }
+.council { position: absolute; inset: 0; z-index: 40; display: grid; grid-template: auto auto auto minmax(0, 1fr) auto auto / minmax(0, 1fr); background: #0f1a1c; overflow: hidden; }
+.cn-head { grid-area: 1 / 1; z-index: 2; display: flex; justify-content: space-between; align-items: start; gap: 12px; padding: calc(12px + var(--safe-t)) calc(16px + var(--safe-r)) 10px calc(14px + var(--safe-l)); }
+.cn-head h2 { margin: 0; font-size: 25px; line-height: 1.25; }
+.cn-head p { margin: 0; font-size: 13px; color: #e9ddbf; }
+.cn-x { width: 44px; height: 44px; flex: none; display: grid; place-items: center; border: 0; border-radius: 50%; background: rgba(9, 18, 20, 0.72); }
+.cn-x .ico { width: 18px; height: 18px; }
+.cn-scope { grid-area: 2 / 1; z-index: 2; display: flex; gap: 7px; padding: 0 16px 10px; overflow-x: auto; scrollbar-width: none; touch-action: pan-x; }
+.cn-scope button { flex: none; min-height: 34px; padding: 4px 14px; border: 1px solid var(--edge); border-radius: 20px; background: rgba(9, 18, 20, 0.6); font-size: 13px; }
+.cn-scope [aria-pressed='true'] { background: var(--brass); color: #1d1609; font-weight: 700; }
+
+/* ===== المجلس / The hall ===== */
+.cn-stage { grid-area: 1 / 1 / 4 / 2; position: relative; height: 43dvh; background: #1a110b; }
+.cn-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; outline: none; }
+.cn-stage::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(rgba(12, 14, 14, 0.82), rgba(12, 14, 14, 0) 34%, rgba(15, 26, 28, 0) 78%, #0f1a1c); }
+.cn-seals button { position: absolute; top: 0; left: 0; z-index: 1; display: grid; justify-items: center; padding: 0; border: 0; background: none; font-size: 12px; text-shadow: 0 1px 4px #000; }
+.cn-seals .seal { transition: transform 0.2s; }
+.cn-seals b { line-height: 1.3; }
+.cn-seals [aria-pressed='true'] { z-index: 2; color: #ffe2a0; }
+.cn-seals [aria-pressed='true'] .seal { transform: scale(1.25) translateY(-3px); }
+.cn-seals i { position: absolute; top: -3px; left: -1px; min-width: 18px; height: 18px; padding: 0 4px; display: grid; place-items: center; border-radius: 9px; background: #7a5a1e; font: 700 11px var(--body); text-shadow: none; }
+.cn-seals i.urgent { background: #c93a2a; }
+.seal { flex: none; display: block; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.45)); }
+
+.cn-body { grid-row: 4; grid-column: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; padding: 6px 16px 18px; display: grid; gap: 12px; align-content: start; }
+/* إفريز المثلثات النجدي فوق محتوى المجلس / The Najdi triangle frieze above the hall's content */
+.council[data-view='hall'] .cn-body { padding-top: 22px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='15' height='12'%3E%3Cpath d='M1 12l6.500-11 6.500 11z' fill='%23c79f55'/%3E%3C/svg%3E") repeat-x; }
+.cn-body h3 { margin: 4px 0 0; font-size: 17px; color: var(--brass); }
+.cn-who { display: flex; align-items: center; gap: 11px; }
+.cn-who h3 { margin: 0; font-size: 19px; color: var(--paper); }
+.cn-who small { color: var(--dim); font-size: 13px; }
+.cn-figures { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; }
+.cn-figures > div { display: grid; gap: 1px; text-align: center; padding: 2px 4px; }
+.cn-figures > div + div { border-inline-start: 1px solid var(--edge); }
+.cn-figures dd { margin: 0; font-weight: 700; font-size: 18px; line-height: 1.4; overflow-wrap: anywhere; }
+.cn-figures dt { font-size: 11px; line-height: 1.4; color: var(--dim); }
+.cn-figures .good dd { color: #9fd3b0; }
+.cn-figures .bad dd { color: #f0937f; }
+.cn-empty { margin: 0; padding: 14px; text-align: center; color: var(--dim); }
+.cn-note { margin: 0; padding: 9px 12px; border-radius: 12px; background: rgba(232, 207, 149, 0.13); color: #f4dfae; }
+
+/* ===== التوصية / A recommendation ===== */
+.cn-card { display: grid; gap: 10px; padding: 12px; border-radius: 16px; background: #18272a; }
+.cn-top { display: flex; align-items: center; gap: 10px; width: 100%; padding: 0; border: 0; background: none; text-align: start; }
+.cn-top > span:not(.cn-tag) { flex: 1; min-width: 0; display: grid; }
+.cn-top small { font-size: 12px; color: var(--brass); }
+.cn-top b { font-size: 15px; line-height: 1.45; }
+.cn-top em { font-style: normal; font-weight: 700; color: var(--brass); }
+.cn-tag { flex: none; padding: 2px 11px; border-radius: 20px; font-size: 12px; font-weight: 700; color: #fff; background: #a6392c; }
+.cn-tag.important { background: #8a6420; }
+.cn-tag.chance { background: #2f7058; }
+.cn-why { display: grid; grid-template-columns: auto 1fr; gap: 5px 12px; margin: 0; }
+.cn-why dt { color: var(--brass); white-space: nowrap; }
+.cn-why dd { margin: 0; }
+.cn-costs { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.cn-cost { display: inline-flex; align-items: center; gap: 5px; font-weight: 700; }
+.cn-cost small { font-weight: 400; font-size: 12px; color: var(--dim); }
+.cn-cost.short { color: #f0937f; }
+.cn-cost.free { font-weight: 400; color: var(--dim); }
+.cn-acts { display: flex; gap: 9px; }
+.cn-btn { flex: 1; min-height: 46px; padding: 8px 14px; border: 0; border-radius: 13px; background: linear-gradient(#dcbd78, #bd9549); color: #1d1609; font-weight: 700; }
+.cn-btn.ghost { background: rgba(232, 207, 149, 0.08); color: #f0dcae; box-shadow: inset 0 0 0 1px rgba(232, 207, 149, 0.38); }
+.cn-btn:disabled { opacity: 0.45; cursor: default; }
+.cn-brief { display: grid; gap: 14px; }
+.cn-pic { margin: -12px -12px 0; height: 128px; border-radius: 16px 16px 0 0; overflow: hidden; background: #213235; }
+.cn-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.cn-pic .fresh { animation: cn-in 0.35s; }
+@keyframes cn-in { from { opacity: 0; } }
+
+/* ===== بيت المال / The treasury ===== */
+.cn-flow { position: relative; direction: ltr; width: min(420px, 100%); margin-inline: auto; }
+.cn-flow > svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; opacity: 0.62; }
+.cn-flow span { position: absolute; transform: translateY(-50%); }
+.cn-flow .from { right: 0; width: 19%; min-width: 66px; display: grid; justify-items: center; padding: 5px 4px; border-radius: 13px; background: #1b2a2c; box-shadow: inset 0 0 0 1px rgba(232, 207, 149, 0.35); font-size: 12px; font-weight: 700; line-height: 1.35; direction: rtl; }
+.cn-flow .from .ico { width: 17px; height: 17px; }
+.cn-flow i { display: block; line-height: 0; }
+.cn-flow small { font-weight: 400; color: var(--dim); font-size: 11px; }
+.cn-flow .to { left: 6px; }
+.cn-plan { display: grid; }
+.cn-plan button { display: flex; align-items: center; gap: 11px; min-height: 52px; padding: 7px 0; border: 0; border-bottom: 1px solid rgba(232, 207, 149, 0.13); background: none; text-align: start; }
+.cn-plan button > i { flex: none; position: relative; width: 42px; height: 25px; border-radius: 20px; background: #334143; transition: background 0.2s; }
+.cn-plan button > i::after { content: ''; position: absolute; top: 3px; right: 3px; width: 19px; height: 19px; border-radius: 50%; background: #fff8e6; transition: transform 0.2s; }
+.cn-plan [aria-checked='true'] > i { background: #c79f55; }
+.cn-plan [aria-checked='true'] > i::after { transform: translateX(-17px); }
+.cn-plan button > span:not(.cn-tag) { flex: 1; min-width: 0; display: grid; }
+.cn-plan [aria-checked='false'] b { color: #b4b5ab; }
+.cn-plan .cn-costs { font-size: 12px; gap: 2px 10px; }
+.cn-plan .cn-cost small { display: none; }
+.council .tbox { overflow: visible; max-height: none; }
+.council .gt th, .council .gt td { padding: 7px 3px; }
+.cn-res { display: inline-flex; align-items: center; gap: 4px; }
+.cn-course { display: block; font-size: 10px; font-weight: 400; color: var(--dim); }
+.cn-course.raise { color: #f0937f; }
+.cn-course.seek { color: #f0c477; }
+.cn-course.hold { color: #9fd3b0; }
+.cn-hint { margin: 0; font-size: 12px; color: var(--dim); }
+.cn-reserve { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 14px; background: #18272a; }
+.cn-reserve span { flex: 1; display: grid; }
+.cn-reserve small { font-size: 12px; color: var(--dim); }
+.cn-reserve > b { min-width: 42px; text-align: center; font-size: 17px; }
+.cn-reserve button { width: 42px; height: 42px; display: grid; place-items: center; border: 0; border-radius: 12px; background: rgba(232, 207, 149, 0.13); color: var(--brass); }
+.cn-reserve button:disabled { opacity: 0.4; }
+.cn-foot { grid-row: 5; padding: 10px 16px; background: #132123; border-top: 1px solid var(--edge); }
+.cn-foot p { margin: 0 0 8px; font-size: 13px; }
+.cn-foot .good { color: #b9dcc6; }
+.cn-foot .warn { color: #f0c477; }
+.cn-foot [data-balance] { flex: 0 0 34%; }
+
+/* ===== القرارات / Decisions ===== */
+.cn-steps { display: grid; grid-template-columns: repeat(4, 1fr); margin: 0; padding: 0; list-style: none; text-align: center; font-size: 11px; color: var(--dim); }
+.cn-steps li { position: relative; padding-top: 20px; }
+.cn-steps li::before { content: ''; position: absolute; top: 2px; right: calc(50% - 7px); z-index: 1; width: 14px; height: 14px; border-radius: 50%; background: #35474a; }
+.cn-steps li + li::after { content: ''; position: absolute; top: 8px; right: -50%; width: 100%; height: 2px; background: #35474a; }
+.cn-steps .past::before, .cn-steps .now::before { background: var(--brass); }
+.cn-steps .past + li::after { background: var(--brass); }
+.cn-steps .now { color: var(--paper); font-weight: 700; }
+.cn-steps .now::before { box-shadow: 0 0 0 4px rgba(232, 207, 149, 0.25); }
+.cn-bar { height: 7px; border-radius: 4px; background: linear-gradient(to left, #c79f55 var(--p), #2b3b3e 0); }
+.cn-facts, .cn-wait { margin: 0; font-size: 13px; }
+.cn-wait { color: #f0c477; }
+.cn-log { display: flex; align-items: center; gap: 10px; padding-bottom: 10px; border-bottom: 1px solid rgba(232, 207, 149, 0.13); }
+.cn-log span { flex: 1; min-width: 0; display: grid; }
+.cn-log small { font-size: 12px; color: var(--dim); }
+.cn-log em { font-style: normal; font-size: 12px; font-weight: 700; color: var(--dim); max-width: 84px; text-align: end; }
+.cn-log.good em { color: #9fd3b0; }
+.cn-log.bad em { color: #f0c477; }
+
+.cn-tabs { grid-row: 6; display: grid; grid-template-columns: repeat(5, 1fr); padding: 5px 6px calc(5px + var(--safe-b)); background: #0b1416; border-top: 1px solid var(--edge); }
+.cn-tabs button { display: grid; justify-items: center; gap: 2px; padding: 6px 0; border: 0; border-radius: 12px; background: none; color: var(--dim); font-size: 11px; white-space: nowrap; }
+.cn-tabs .ico { width: 19px; height: 19px; }
+.cn-tabs [aria-current='true'] { color: var(--brass); background: rgba(232, 207, 149, 0.1); font-weight: 700; }
+
+/* ===== عين المستشار / The advisor's eye ===== */
+#hud.eyeing > *:not(.council-eye):not(.toast):not(.raid-alert) { visibility: hidden !important; pointer-events: none; }
+#hud.eyeing .labels { display: none; }
+#hud .council-eye { position: absolute; inset: 0; z-index: 30; pointer-events: none; }
+.council-eye > .cn-head { position: absolute; inset: 0 0 auto; background: linear-gradient(rgba(8, 16, 18, 0.8), rgba(8, 16, 18, 0)); padding-bottom: 26px; }
+.council-eye button, .ce-card { pointer-events: auto; }
+.ce-pins { position: absolute; inset: 0; overflow: hidden; }
+.ce-pins button { position: absolute; top: 0; left: 0; padding: 0; border: 0; background: none; }
+.ce-pin { display: grid; justify-items: center; }
+.ce-pin i { width: 2px; height: 20px; margin-top: -4px; background: linear-gradient(#f3d992, rgba(243, 217, 146, 0.1)); }
+.ce-pin.on { z-index: 3; }
+.ce-pin.on i { height: 34px; }
+.ce-pin.on .seal { filter: drop-shadow(0 0 9px rgba(246, 220, 154, 0.85)); }
+.ce-pin.urgent::after { content: ''; position: absolute; top: 0; left: 1px; width: 12px; height: 12px; border-radius: 50%; border: 2px solid #0d1719; background: #d8412f; }
+.ce-dot { width: 30px; height: 30px; display: grid; place-items: center; }
+.ce-dot::before { content: ''; width: 14px; height: 14px; border-radius: 50%; border: 2px solid #f6dc9a; background: rgba(246, 220, 154, 0.4); }
+.ce-card { position: absolute; bottom: calc(12px + var(--safe-b)); right: 12px; left: 12px; max-height: 50dvh; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; display: grid; gap: 9px; padding: 14px; border-radius: 20px; background: rgba(13, 23, 25, 0.96); box-shadow: inset 0 0 0 1px rgba(232, 207, 149, 0.28); }
+.ce-place { display: flex; align-items: center; gap: 10px; padding-bottom: 9px; border-bottom: 1px solid var(--edge); }
+.ce-place > div { flex: 1; min-width: 0; display: grid; }
+.ce-place small { color: var(--dim); font-size: 12px; }
+.ce-thumb { width: 48px; height: 48px; flex: none; border-radius: 12px; overflow: hidden; background: #213235; }
+.ce-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.ce-place nav { display: flex; align-items: center; gap: 6px; font-size: 13px; white-space: nowrap; }
+.ce-place nav button { width: 38px; height: 38px; display: grid; place-items: center; border: 0; border-radius: 11px; background: rgba(232, 207, 149, 0.13); color: var(--brass); }
+.ce-place nav button:first-child .ico { transform: rotate(-90deg); }
+.ce-place nav button:last-child .ico { transform: rotate(90deg); }
+.ce-title { display: flex; align-items: start; justify-content: space-between; gap: 10px; }
+.ce-title h3 { margin: 0; font-size: 19px; line-height: 1.4; }
+
+/* الأخبار لا تغطي عنوان النافذة ولا بطاقة العين / News covers neither the window's title nor the eye's card */
+#hud:has(> .council:not([hidden])) > .toast { top: auto; bottom: calc(74px + var(--safe-b)); left: 50%; }
+#hud:has(> .council:not([hidden]) > .cn-foot:not([hidden])) > .toast { bottom: calc(176px + var(--safe-b)); }
+#hud.eyeing > .toast { top: calc(84px + var(--safe-t)); left: 50%; }
+
+.in-village .council-btn { display: none !important; }
+
+@media (orientation: landscape), (min-width: 900px) {
+  /* المشهد على اليمين والمحتوى على اليسار / The scene on the right, the content on the left */
+  .council { grid-template: auto auto minmax(0, 1fr) auto auto / minmax(0, 1fr); }
+  .council[data-view='hall'] { grid-template-columns: minmax(0, 1.15fr) minmax(320px, 1fr); }
+  .cn-stage { grid-area: 1 / 1 / 6 / 2; height: auto; }
+  .cn-stage::after { background: linear-gradient(rgba(12, 14, 14, 0.8), rgba(12, 14, 14, 0) 34%), linear-gradient(to left, rgba(15, 26, 28, 0) 88%, #0f1a1c); }
+  .cn-body { grid-area: 3 / 1; width: min(920px, 100%); margin-inline: auto; padding-inline: calc(16px + var(--safe-r)) calc(16px + var(--safe-l)); }
+  .cn-foot { grid-area: 4 / 1; }
+  .cn-foot > * { max-width: 888px; margin-inline: auto; }
+  .cn-tabs { grid-area: 5 / 1; }
+  .council[data-view='hall'] .cn-body { grid-area: 1 / 2 / 5 / 3; width: auto; margin: 0; }
+  .council[data-view='hall'] .cn-tabs { grid-area: 5 / 2; }
+  .cn-brief { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); align-items: start; }
+  .ce-card { left: auto; right: calc(12px + var(--safe-r)); top: calc(72px + var(--safe-t)); bottom: calc(12px + var(--safe-b)); width: min(360px, 42vw); max-height: none; height: fit-content; max-block-size: calc(100dvh - 84px - var(--safe-t) - var(--safe-b)); }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .cn-head { padding-block: calc(7px + var(--safe-t)) 6px; }
+  .cn-head h2 { font-size: 20px; }
+  .cn-tabs { padding-block: 2px calc(2px + var(--safe-b)); }
+  .cn-tabs button { padding: 3px 0; }
+  .cn-foot { padding-block: 6px; }
+  .cn-foot p { margin-bottom: 4px; font-size: 12px; }
+  .cn-foot .cn-btn { min-height: 38px; padding-block: 4px; }
+  .cn-seals .seal { width: 32px; height: 32px; }
+  .toolnav button { padding-block: 5px; }
+}
+@media (prefers-reduced-motion: reduce) { .cn-pic .fresh { animation: none; } .cn-seals .seal { transition: none; } }
